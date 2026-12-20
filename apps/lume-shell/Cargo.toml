@@ -28,6 +28,7 @@ lume-wallpaper.workspace = true
 lume-widget.workspace = true
 lume-platform.workspace = true
 lume-performance.workspace = true
+lume-weather.workspace = true
 lume-pomodoro.workspace = true
 lume-today-todo.workspace = true
 lume-todo-editor.workspace = true

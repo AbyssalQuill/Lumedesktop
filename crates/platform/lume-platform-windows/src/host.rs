@@ -53,6 +53,7 @@ pub struct WinHost {
     pub wallpapers: crate::wallpaper::WinWallpapers,
     pub taskbar: crate::taskbar::WinTaskbar,
     pub performance: crate::performance::Sampler,
+    net: std::sync::Arc<crate::net::WinNet>,
 }
 
 impl WinHost {
@@ -82,6 +83,7 @@ impl WinHost {
             wallpapers,
             taskbar: crate::taskbar::WinTaskbar::default(),
             performance: crate::performance::Sampler::default(),
+            net: std::sync::Arc::new(crate::net::WinNet),
         }
     }
 
@@ -301,6 +303,10 @@ impl Host for WinHost {
 
     fn performance(&mut self) -> Option<lume_platform::performance::Snapshot> {
         self.performance.latest()
+    }
+
+    fn net(&self) -> Option<std::sync::Arc<dyn lume_platform::net::Net>> {
+        Some(self.net.clone())
     }
 
     fn backdrop_luminance(&self, rect: Rect) -> Option<f32> {

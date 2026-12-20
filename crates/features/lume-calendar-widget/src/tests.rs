@@ -318,6 +318,26 @@ fn the_island_browses_by_wheel_and_days_show_their_tooltip() {
             },
         );
     };
+    // Today's line shows the weather widget's reading from the board.
+    assert!(texts(&host, s).iter().any(|t| t == "天气暂不可用"));
+    board2.offer_weather(
+        0x800,
+        Some(lume_widget::Weather {
+            city: "广州市".into(),
+            condition: "多云".into(),
+            temperature: 10,
+            range: Some((6, 12)),
+            code: 2,
+            day: true,
+            failed: false,
+        }),
+    );
+    c.redraw(&mut host, &board2);
+    let t = texts(&host, s);
+    assert!(
+        t.contains(&"10°".to_owned()) && t.contains(&"6° / 12°".to_owned()),
+        "{t:?}"
+    );
     scroll(&mut c, &mut host, &mut board2, -0.5);
     assert_eq!(c.model().anchor().month, 12, "half a notch waits");
     scroll(&mut c, &mut host, &mut board2, -0.5);

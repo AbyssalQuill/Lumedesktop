@@ -338,6 +338,8 @@ pub struct HeadlessHost {
     /// What `performance` answers, and how often it was asked.
     pub load: Option<crate::performance::Snapshot>,
     pub load_asks: usize,
+    /// What `net` answers.
+    pub net: Option<std::sync::Arc<crate::net::ScriptedNet>>,
     pub wall: crate::LocalTime,
     /// How many times [`Host::chime`] sounded.
     pub chimes: usize,
@@ -402,6 +404,7 @@ impl HeadlessHost {
             epoch: 0,
             load: None,
             load_asks: 0,
+            net: None,
             wall: crate::LocalTime::default(),
             chimes: 0,
             cursors: BTreeMap::new(),
@@ -666,6 +669,12 @@ impl Host for HeadlessHost {
     fn performance(&mut self) -> Option<crate::performance::Snapshot> {
         self.load_asks += 1;
         self.load
+    }
+
+    fn net(&self) -> Option<std::sync::Arc<dyn crate::net::Net>> {
+        self.net
+            .clone()
+            .map(|n| n as std::sync::Arc<dyn crate::net::Net>)
     }
 
     fn wallpapers(&mut self) -> &mut dyn crate::Wallpapers {

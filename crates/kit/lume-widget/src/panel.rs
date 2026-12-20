@@ -205,6 +205,10 @@ pub trait Content: std::fmt::Debug {
     fn menu(&self, _at: Point, _size: Size) -> Vec<MenuItem> {
         Vec::new()
     }
+    /// Its own items after 材质设置 (the weather's 刷新天气, 手动定位).
+    fn menu_tail(&self) -> Vec<MenuItem> {
+        Vec::new()
+    }
     /// One of its own menu items was chosen; `true` when it was its own.
     fn chose(&mut self, _host: &mut dyn Host, _id: u32) -> bool {
         false
@@ -339,6 +343,7 @@ impl<C: Content> Panel<C> {
             if let Some(s) = self.surface.take() {
                 host.destroy_surface(s);
                 self.content.shown(host, false);
+                self.drain(board);
             }
             if let Some(t) = self.tick.take() {
                 host.cancel_timer(t);
@@ -358,6 +363,7 @@ impl<C: Content> Panel<C> {
                 Ok(s) => {
                     self.surface = Some(s);
                     self.content.shown(host, true);
+                    self.drain(board);
                 }
                 Err(e) => {
                     eprintln!("[lume] {}: {e}", C::NAME);
@@ -437,6 +443,7 @@ impl<C: Content> Panel<C> {
             });
         }
         items.push(menu::materials(self.prefs.material, C::SOLID));
+        items.extend(self.content.menu_tail());
         items.extend(menu::panel_tail(self.prefs.locked));
         host.show_menu(
             surface,
@@ -501,6 +508,8 @@ impl<C: Content> Panel<C> {
             }
             if r == Request::DataChanged {
                 board.data_changed();
+            } else if let Request::Weather(w) = r {
+                board.offer_weather(self.key, w);
             } else {
                 self.requests.push(r);
             }
@@ -618,6 +627,7 @@ impl<C: Content> Widget for Panel<C> {
                 if self.content.tick(host) {
                     self.draw(host, board);
                 }
+                self.drain(board);
                 self.arm(host);
             }
             Event::Timer(id) => {

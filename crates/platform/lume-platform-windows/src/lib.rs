@@ -33,6 +33,7 @@ mod media;
 mod menus;
 mod monitors;
 mod mouse;
+mod net;
 mod notices;
 mod performance;
 mod privacy;

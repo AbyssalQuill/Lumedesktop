@@ -49,6 +49,7 @@ lumedesktop/
       ├─ lume-almanac/            黄历：农历、干支、宜忌，宜忌太长可横向滚动              ✓
       ├─ lume-today-todo/         今日待办：今天的事项（含重复），圆圈直接勾掉            ✓
       ├─ lume-todo-editor/        待办编辑面板：添加和编辑任务，日期时间选择卡片          ✓
+      ├─ lume-weather/            天气：挪威气象局预报，自动或手动定位，四种样式        ✓
       ├─ lume-performance/        性能：CPU、内存、GPU、网络，三种样式，后台每秒采样       ✓
       ├─ lume-countdown/          倒数日：节日自动找下一个，自定义日期倒数或正数        ✓
       ├─ lume-pomodoro/           番茄钟：专注、短休息、长休息，两种样式                ✓
@@ -110,6 +111,7 @@ lume-shell.exe        主进程，所有组件都在这里
 | `lume-today-todo` | `platform/windows/today_todo/`、`apps/shell/today_todo_session.cpp` |
 | `lume-todo-editor` | `platform/windows/calendar/todo_sheet_window.*`、`calendar_todo_picker.*`、`core/todo/todo_sheet.*`（表单规则在 `lume-todo::sheet`） |
 | `lume-todo` | `core/todo/`（`todo_model`、`todo_time`、`todo_codec`、`todo_repository`、`todo_sheet`） |
+| `lume-weather` | `core/weather/`、`platform/windows/weather/`、`apps/shell/weather_session.cpp`（网络与定位在 `lume-platform::net`、`lume-platform-windows/src/net.rs`；地区表 `data/places.txt` 由 `tools/places-data.py` 生成） |
 | `lume-performance` | `core/performance/`、`platform/windows/performance/`、`apps/shell/performance_session.cpp`（采样在 `lume-platform-windows/src/performance.rs`） |
 | `lume-countdown` | `core/countdown/`、`platform/windows/countdown/`、`apps/shell/countdown_session.cpp` |
 | `lume-pomodoro` | `core/pomodoro/`、`platform/windows/pomodoro/`、`apps/shell/pomodoro_session.cpp` |

@@ -439,6 +439,7 @@ impl Calendar {
         let size = self.frame.bounds().size;
         let mut scene = Scene::new(size);
         self.view.picker = self.popup.as_ref().map(|_| self.layout.picker);
+        self.view.weather = board.weather().cloned();
         self.todos(host);
         let todos = self.todos.as_ref().map(|(_, _, t)| t);
         self.layout = draw::draw(

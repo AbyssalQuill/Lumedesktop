@@ -14,6 +14,8 @@ pub struct Board {
     lit: BTreeMap<u32, u8>,
     dirty: Vec<u32>,
     data_changed: bool,
+    /// Each weather widget's reading; the lowest key's is the one shown.
+    weather: BTreeMap<u32, crate::Weather>,
 }
 
 impl Board {
@@ -35,6 +37,28 @@ impl Board {
 
     pub fn take_data_changed(&mut self) -> bool {
         std::mem::take(&mut self.data_changed)
+    }
+
+    /// What weather widget `key` shows now. A change to the one shown
+    /// redraws everyone ([`Board::data_changed`]).
+    pub fn offer_weather(&mut self, key: u32, weather: Option<crate::Weather>) {
+        let before = self.weather().cloned();
+        match weather {
+            Some(w) => {
+                self.weather.insert(key, w);
+            }
+            None => {
+                self.weather.remove(&key);
+            }
+        }
+        if self.weather() != before.as_ref() {
+            self.data_changed = true;
+        }
+    }
+
+    /// The weather to show (the first weather widget's).
+    pub fn weather(&self) -> Option<&crate::Weather> {
+        self.weather.values().next()
     }
 
     /// Every widget on the board.

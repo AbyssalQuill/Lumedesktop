@@ -594,3 +594,42 @@ of its own once a second while the widget keeps asking, keeps the PDH
 query only while it does, and retries a failed query after 30 s. Three
 seconds without a reading show 暂不可用. The 桌面组件 menu now lists the
 widgets in the original catalog's order, with 待办清单 for the to-do list.
+
+**D64. The weather widget (`lume-weather`) and `lume_platform::net`.**
+The original's 天气 in its four styles (now and six hours with the icon
+leading or the place leading, now beside three days' ranges, a header
+over the six-hour curve), with its flat icons, its WMO names and its
+status line. The forecast is MET Norway's, as the original's runtime
+used: an identifying client, no ask before `Expires`, `If-Modified-Since`
+after it, `Retry-After` honoured, up to four places' answers kept. 自动定位
+is the original's: a precise, fresh system fix when the user already lets
+desktop apps use location (Windows' consent read, never a prompt); else
+two network-address lookups past the proxy that must fit the computer's
+country and clock, agree, or see a far move twice. Changes, each to drop
+weight the original carried only for history:
+
+- The public-page provider is gone (the original kept it only to read
+  old caches); one cache file per widget (`….cache`) holds MET's answers
+  and the trusted place, and the display is reparsed from it, so a
+  restart shows the last weather at once.
+- Hours are shown on the place's clock without ICU: a listed place is
+  China (UTC+8); 自动定位 only trusts places whose clock agrees with the
+  computer's, so the computer's offset is theirs.
+- A found place is named from the original's own list (nearest within
+  50 km: a precise fix names the district, "广州 · 天河区"; a lookup its
+  city), then OpenStreetMap in Chinese, then 当前位置. The 150 KB
+  traditional-to-simplified table goes; both sources give simplified
+  names.
+- 手动定位 gains 自动定位 at its top (the original left the way back to
+  the settings page) and the status line points there.
+- The place list (3,852 lines, `data/places.txt`) is the menu's tree in
+  its order, made once by `tools/places-data.py`.
+
+`lume_platform::net` is the contract (`Net`: HTTPS `GET`, the location
+fix, the countries, the UTC offset, the clock) for work on a thread of its
+own; WinHTTP and `Windows.Devices.Geolocation` answer it on Windows,
+`ScriptedNet` in tests. The weather widget runs one thread per widget and
+the panel picks up its reading on ticks. Its reading goes on the board
+(`Board::offer_weather`; the first weather widget's wins), and the
+calendar's 样式四 draws its line from there, glyph and all. The hover
+tips, with MET's attribution, come with a shared tooltip.

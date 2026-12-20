@@ -739,6 +739,7 @@ mod tests {
             [
                 "时间",
                 "日历",
+                "天气",
                 "待办清单",
                 "黄历",
                 "性能",
@@ -746,11 +747,11 @@ mod tests {
                 "倒数日"
             ]
         );
-        assert_eq!(marks(&shell), [false; 7]);
+        assert_eq!(marks(&shell), [false; 8]);
         shell.handle(&mut host, 0, vec![DockRequest::ToggleWidget(0)]);
         assert_eq!(
             marks(&shell),
-            [true, false, false, false, false, false, false]
+            [true, false, false, false, false, false, false, false]
         );
         let first = *host.surfaces.keys().last().unwrap();
         // 新建时间 in the widget's own menu: a copy in slot 1, on.
@@ -791,7 +792,7 @@ mod tests {
                 item: Some(lume_widget::menu::CLOSE),
             },
         );
-        assert_eq!(marks(&shell), [false; 7]);
+        assert_eq!(marks(&shell), [false; 8]);
         // The other kinds switch the same way, and come back after a restart.
         shell.handle(
             &mut host,
@@ -803,10 +804,15 @@ mod tests {
                 DockRequest::ToggleWidget(4),
                 DockRequest::ToggleWidget(5),
                 DockRequest::ToggleWidget(6),
+                DockRequest::ToggleWidget(7),
             ],
         );
-        assert_eq!(marks(&shell), [false, true, true, true, true, true, true]);
+        assert_eq!(
+            marks(&shell),
+            [false, true, true, true, true, true, true, true]
+        );
         assert!(dir.join("performance-preferences.json").is_file());
+        assert!(dir.join("weather-preferences.json").is_file());
         assert!(dir.join("almanac-preferences.json").is_file());
         assert!(dir.join("pomodoro-preferences.json").is_file());
         assert!(dir.join("calendar-preferences.json").is_file());
@@ -820,9 +826,9 @@ mod tests {
                 .iter()
                 .map(|(_, on)| *on)
                 .collect::<Vec<_>>(),
-            [false, true, true, true, true, true, true]
+            [false, true, true, true, true, true, true, true]
         );
-        assert!(surfaces > 6);
+        assert!(surfaces > 7);
     }
 
     #[test]

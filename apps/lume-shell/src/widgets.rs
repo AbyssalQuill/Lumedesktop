@@ -13,6 +13,7 @@ use lume_platform::{Event, Host};
 use lume_pomodoro::PomodoroWidget;
 use lume_today_todo::TodayTodoWidget;
 use lume_todo_editor::Editor;
+use lume_weather::WeatherWidget;
 use lume_widget::{Board, Instance, Request, instances};
 
 /// One kind: the first widget at the kind's file, the copies added with
@@ -125,7 +126,7 @@ impl<W: Instance> Kind<W> {
                     // The settings page is a later roadmap step.
                     Request::OpenSettings => eprintln!("[lume] settings are not available yet"),
                     // The board carries it (`Board::data_changed`).
-                    Request::DataChanged => {}
+                    Request::DataChanged | Request::Weather(_) => {}
                     r @ Request::EditTodo { .. } => out.push(r),
                 }
             }
@@ -213,6 +214,11 @@ impl Widgets {
                 "日历",
                 data_dir.join("calendar-preferences.json"),
                 0x400,
+            )),
+            Box::new(Kind::<WeatherWidget>::new(
+                "天气",
+                data_dir.join("weather-preferences.json"),
+                0x800,
             )),
             Box::new(Kind::<TodayTodoWidget>::new(
                 "待办清单",

@@ -32,6 +32,7 @@ fn main() {
     island(&out);
     clocks(&out.join("clock-faces"));
     panels(&out.join("panel-widgets"));
+    weather(&out.join("weather"));
     calendars(&out.join("calendar-themes"));
     todo_sheet(&out.join("todo-editor"));
     todo_board(&out.join("calendar-todo"));
@@ -622,6 +623,76 @@ fn panels(base: &Path) {
     ];
     for (scene, (x, y)) in cells.iter().zip(places) {
         let inner = lume_scene::svg::to_svg(scene, &lume_icons::inner, None);
+        let _ = write!(svg, r#"<g transform="translate({x},{y})">{inner}</g>"#);
+    }
+    svg.push_str("</svg>");
+    raster(base, &svg);
+}
+
+/// The weather widget's four styles, from a made-up MET answer.
+fn weather(base: &Path) {
+    use lume_scene::Scene;
+    use lume_weather::met;
+    use lume_widget::look::{WidgetMaterial, backdrop, panel_radius};
+    use std::fmt::Write as _;
+    let host = HeadlessHost::new();
+    // 2026-12-20 01:00 UTC: 9 a.m. in Guangzhou.
+    let start: met::Millis = 1_797_728_400_000;
+    let iso = |t: met::Millis| {
+        let l = met::local(t, 0).unwrap();
+        format!(
+            "{:04}-{:02}-{:02}T{:02}:00:00Z",
+            l.date.year, l.date.month, l.date.day, l.hour
+        )
+    };
+    let symbols = [
+        "fair_day",
+        "partlycloudy_day",
+        "partlycloudy_day",
+        "cloudy",
+        "lightrain",
+        "rain",
+    ];
+    let temps = [14.0, 16.2, 18.4, 19.6, 18.1, 15.7];
+    let points: Vec<String> = (0..60)
+        .map(|i: usize| {
+            let t = temps[i % 6] - if i >= 6 { 3.0 } else { 0.0 } + (i / 24) as f64;
+            format!(
+                r#"{{"time":"{}","data":{{"instant":{{"details":{{"air_temperature":{t},"relative_humidity":64,"wind_speed":2.5}}}},"next_1_hours":{{"summary":{{"symbol_code":"{}"}}}}}}}}"#,
+                iso(start + i as i64 * met::HOUR),
+                symbols[i % 6]
+            )
+        })
+        .collect();
+    let body = format!(
+        r#"{{"properties":{{"meta":{{"updated_at":"{}"}},"timeseries":[{}]}}}}"#,
+        iso(start - met::HOUR),
+        points.join(",")
+    );
+    let place = met::Location {
+        latitude: 23.117,
+        longitude: 113.25,
+        name: "广州 · 天河区".into(),
+    };
+    let snapshot = met::parse(&body, "auto", &place, 480, start, start).expect("forecast");
+    let reading = lume_weather::worker::Reading {
+        snapshot: Some(snapshot),
+        loading: false,
+        miss: None,
+    };
+    let size = lume_geometry::Size::new(400.0, 190.0);
+    let mut svg = String::from(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="860" height="420" viewBox="0 0 860 420"><rect width="860" height="420" fill="#33495e"/>"##,
+    );
+    for style in 1..=4u8 {
+        let mut scene = Scene::new(size);
+        backdrop(&mut scene, size, WidgetMaterial::Liquid, panel_radius(size));
+        lume_weather::draw::draw(&host, &mut scene, size, &reading, "当前位置", true, style);
+        let (x, y) = (
+            20.0 + 420.0 * f32::from((style - 1) % 2),
+            20.0 + 200.0 * f32::from((style - 1) / 2),
+        );
+        let inner = lume_scene::svg::to_svg(&scene, &lume_icons::inner, None);
         let _ = write!(svg, r#"<g transform="translate({x},{y})">{inner}</g>"#);
     }
     svg.push_str("</svg>");

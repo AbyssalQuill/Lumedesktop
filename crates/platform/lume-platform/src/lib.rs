@@ -16,6 +16,7 @@
 pub mod display_id;
 pub mod headless;
 pub mod media;
+pub mod net;
 pub mod performance;
 pub mod system;
 pub mod taskbar;
@@ -513,6 +514,9 @@ pub trait Host {
     /// stops a few seconds after the last ask. `None` until the first
     /// reading, or when reading failed.
     fn performance(&mut self) -> Option<performance::Snapshot>;
+    /// The network and the computer's position, for a worker thread
+    /// (`None`: no network here).
+    fn net(&self) -> Option<std::sync::Arc<dyn net::Net>>;
     /// Average luminance (0 black … 1 white) of what is behind `rect`
     /// (virtual-desktop logical pixels), ignoring Lume's own surfaces.
     fn backdrop_luminance(&self, rect: Rect) -> Option<f32>;

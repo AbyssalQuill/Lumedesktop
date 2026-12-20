@@ -321,6 +321,7 @@ dependencies = [
  "lume-shelf",
  "lume-todo",
  "lume-todo-editor",
+ "lume-weather",
  "lume-widget",
  "resvg",
 ]
@@ -470,6 +471,7 @@ dependencies = [
  "lume-today-todo",
  "lume-todo-editor",
  "lume-wallpaper",
+ "lume-weather",
  "lume-widget",
  "serde",
 ]
@@ -523,6 +525,18 @@ dependencies = [
  "lume-config",
  "lume-platform",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "lume-weather"
+version = "0.1.0"
+dependencies = [
+ "lume-calendar",
+ "lume-geometry",
+ "lume-platform",
+ "lume-scene",
+ "lume-widget",
  "serde_json",
 ]
 

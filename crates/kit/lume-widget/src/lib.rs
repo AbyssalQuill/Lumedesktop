@@ -36,6 +36,22 @@ pub mod edges {
     pub const BOTTOM: u8 = 8;
 }
 
+/// The weather as other widgets show it (the calendar's 样式四 line):
+/// the weather widget's reading, rounded (`dynamic_island::Weather`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Weather {
+    pub city: String,
+    pub condition: String,
+    pub temperature: i32,
+    /// Today's low and high, when known.
+    pub range: Option<(i32, i32)>,
+    /// WMO weather code, for the glyph.
+    pub code: u16,
+    pub day: bool,
+    /// The latest update failed (what is shown may be older).
+    pub failed: bool,
+}
+
 /// What a widget asks of the shell.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
@@ -47,6 +63,9 @@ pub enum Request {
     Closed,
     /// Shared data changed (the to-do list): the others redraw.
     DataChanged,
+    /// The weather this widget shows changed (`None`: it shows none now);
+    /// the shell puts it on the board for the others.
+    Weather(Option<Weather>),
     /// Open the to-do editor on this task (`None`: a new one on `day`).
     EditTodo {
         task: Option<String>,

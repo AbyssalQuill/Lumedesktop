@@ -1,7 +1,7 @@
 //! The themes as scenes (`platform/windows/calendar/calendar_renderer.cpp`).
 
 use lume_calendar::{Date, lunar};
-use lume_geometry::{Rect, Size};
+use lume_geometry::{Point, Rect, Size};
 use lume_platform::time::with_clock;
 use lume_platform::{Host, LocalTime};
 use lume_scene::{Align, Color, Scene};
@@ -42,7 +42,7 @@ fn weekday(d: Date) -> usize {
 }
 
 /// What the pointer is doing to the calendar.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct View {
     pub hover: Option<Hit>,
     /// A ‹ or › held down.
@@ -52,6 +52,8 @@ pub struct View {
     pub picker: Option<Rect>,
     /// Where the to-do board's lists and hours are scrolled to.
     pub board: Scrolls,
+    /// The weather widget's reading, for 样式四's line.
+    pub weather: Option<lume_widget::Weather>,
 }
 
 impl View {
@@ -531,6 +533,58 @@ fn date_mark(day: Date) -> Option<(&'static str, bool)> {
         .or_else(|| (!info.solar_term.is_empty()).then_some((info.solar_term, false)))
 }
 
+/// The small weather mark beside the temperature
+/// (`calendar_renderer.cpp`, `DrawIslandWeather`): sun or moon, a cloud,
+/// rain or snow below.
+fn weather_glyph(
+    p: &mut Paint,
+    w: &lume_widget::Weather,
+    x: f32,
+    y: f32,
+    s: f32,
+    cloud: Color,
+    ink: Color,
+) {
+    let r = |xx: f32, yy: f32, ww: f32, hh: f32| rect(x + xx * s, y + yy * s, ww * s, hh * s);
+    let code = w.code;
+    let clear = code <= 1;
+    let rain = (51..=67).contains(&code) || (80..=82).contains(&code) || code >= 95;
+    let snow = (71..=77).contains(&code) || code == 85 || code == 86;
+    if code <= 2 {
+        let fill = if w.day {
+            Color::rgb(0xff, 0xd6, 0x0a)
+        } else {
+            ink
+        };
+        let disc = if clear {
+            r(3.0, 0.0, 15.0, 15.0)
+        } else {
+            r(10.0, -1.0, 10.0, 10.0)
+        };
+        p.ellipse(disc, fill);
+        if clear {
+            return;
+        }
+    }
+    p.ellipse(r(2.0, 4.0, 10.0, 10.0), cloud);
+    p.ellipse(r(7.0, 1.0, 12.0, 12.0), cloud);
+    p.rounded(r(0.0, 8.0, 22.0, 7.0), 3.5 * s, cloud);
+    for i in 0..3 {
+        let fi = i as f32;
+        if rain {
+            p.line(
+                Point::new(x + (5.0 + fi * 5.0) * s, y + 17.0 * s),
+                Point::new(x + (3.0 + fi * 5.0) * s, y + 21.0 * s),
+                Color::rgb(0x64, 0xd2, 0xff),
+                1.5 * s,
+            );
+        }
+        if snow {
+            p.ellipse(r(4.0 + fi * 5.0, 17.0, 3.0, 3.0), ink);
+        }
+    }
+}
+
 fn island(p: &mut Paint, l: &mut Layout, model: &Model, look: &Look, view: &View) {
     let strip = l.strip;
     let s = if strip {
@@ -596,10 +650,58 @@ fn island(p: &mut Paint, l: &mut Layout, model: &Model, look: &Look, view: &View
         Align::Start,
     );
     if is_today {
-        // The weather comes with the weather widget; until then, as the
-        // original said when it had none.
-        let r = rect(x, y + weather_top, w, 22.0 * ws);
-        p.text("天气暂不可用", r, 12.0 * ws, dim, NORMAL, Align::Start);
+        let wy = y + weather_top;
+        if let Some(weather) = view.weather.as_ref().filter(|w| !w.failed) {
+            weather_glyph(
+                p,
+                weather,
+                x,
+                wy + 5.0 * ws,
+                ws,
+                look.text.color(0.9),
+                look.text.color(1.0),
+            );
+            let temperature = format!("{}°", weather.temperature);
+            let tw = p.measure(&temperature, 19.0 * ws, SEMI);
+            p.text(
+                &temperature,
+                rect(x + 30.0 * ws, wy, tw + 2.0, 29.0 * ws),
+                19.0 * ws,
+                text,
+                SEMI,
+                Align::Start,
+            );
+            let dx = x + 30.0 * ws + tw + 8.0 * ws;
+            let room = (sm.right() - dx).max(0.0);
+            let ranged = weather.range.is_some();
+            // The strip's column only has room for the range.
+            if !strip || !ranged {
+                let top =
+                    wy - if ranged { 3.0 * ws } else { 0.0 } + if strip { 7.0 * ws } else { 0.0 };
+                p.text(
+                    &weather.condition,
+                    rect(dx, top, room, 16.0 * ws),
+                    11.0 * ws,
+                    dim,
+                    NORMAL,
+                    Align::Start,
+                );
+            }
+            if let Some((low, high)) = weather.range {
+                let top = wy + pick(7.0, 12.0) * ws;
+                p.text(
+                    &format!("{low}° / {high}°"),
+                    rect(dx, top, room, 16.0 * ws),
+                    11.0 * ws,
+                    dim,
+                    NORMAL,
+                    Align::Start,
+                );
+            }
+        } else {
+            let r = rect(x, wy, w, 22.0 * ws);
+            p.text("天气暂不可用", r, 12.0 * ws, dim, NORMAL, Align::Start);
+        }
     }
     let mut tag = date_mark(day).map_or(String::new(), |(t, _)| t.to_owned());
     let mut suffix = String::new();

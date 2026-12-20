@@ -79,6 +79,7 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
       items in its day cells (D62).
     - ✓ (compiles, not yet run) The performance widget
       (`lume-performance`, D63).
-    - Next: weather (then the island's weather line), notes (needs the
-      WebView2 host),
-      weather, performance, then desktop icons and the organizer.
+    - ✓ (compiles, not yet run) The weather widget (`lume-weather`,
+      D64), and the calendar's 样式四 weather line.
+    - Next: notes (needs the WebView2 host), then desktop icons and the
+      organizer; the island's weather and performance pages.
