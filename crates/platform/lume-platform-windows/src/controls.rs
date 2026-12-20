@@ -20,14 +20,8 @@ use windows::Networking::NetworkOperators::{
 };
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Devices::Display::{
-    DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
-    DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO,
-    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL,
-    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED, DISPLAYCONFIG_PATH_INFO,
-    DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME, DestroyPhysicalMonitors,
-    DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, GetMonitorBrightness,
-    GetNumberOfPhysicalMonitorsFromHMONITOR, GetPhysicalMonitorsFromHMONITOR, PHYSICAL_MONITOR,
-    QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig, SetMonitorBrightness,
+    DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR,
+    GetPhysicalMonitorsFromHMONITOR, PHYSICAL_MONITOR, SetMonitorBrightness,
 };
 use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, LPARAM, PROPERTYKEY, RECT};
 use windows::Win32::Graphics::Gdi::{
@@ -257,71 +251,17 @@ struct Adjustable {
 
 /// Active displays: GDI device name, friendly name, built in.
 fn displays() -> Vec<(String, String, bool)> {
-    let (mut paths, mut modes) = (0u32, 0u32);
-    if unsafe { GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut paths, &mut modes) }
-        .is_err()
-    {
-        return Vec::new();
-    }
-    let mut path_info = vec![DISPLAYCONFIG_PATH_INFO::default(); paths as usize];
-    let mut mode_info = vec![DISPLAYCONFIG_MODE_INFO::default(); modes as usize];
-    if unsafe {
-        QueryDisplayConfig(
-            QDC_ONLY_ACTIVE_PATHS,
-            &mut paths,
-            path_info.as_mut_ptr(),
-            &mut modes,
-            mode_info.as_mut_ptr(),
-            None,
-        )
-    }
-    .is_err()
-    {
-        return Vec::new();
-    }
-    path_info.truncate(paths as usize);
     let mut out: Vec<(String, String, bool)> = Vec::new();
-    for path in &path_info {
-        let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
-            header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
-                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
-                size: size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32,
-                adapterId: path.sourceInfo.adapterId,
-                id: path.sourceInfo.id,
-            },
-            ..Default::default()
-        };
-        if unsafe { DisplayConfigGetDeviceInfo(&mut source.header) } != 0 {
-            continue;
-        }
-        let mut target = DISPLAYCONFIG_TARGET_DEVICE_NAME {
-            header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
-                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
-                size: size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32,
-                adapterId: path.targetInfo.adapterId,
-                id: path.targetInfo.id,
-            },
-            ..Default::default()
-        };
-        let device = from_wide(&source.viewGdiDeviceName);
-        let tech = path.targetInfo.outputTechnology;
-        let internal = tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL
-            || tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED
-            || tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED;
-        let mut name = if unsafe { DisplayConfigGetDeviceInfo(&mut target.header) } == 0 {
-            from_wide(&target.monitorFriendlyDeviceName)
+    for p in crate::monitors::paths() {
+        let name = if !p.friendly.is_empty() {
+            p.friendly
+        } else if p.internal {
+            "内置显示器".into()
         } else {
-            String::new()
+            p.gdi.rsplit('\\').next().unwrap_or(&p.gdi).to_owned()
         };
-        if name.is_empty() {
-            name = if internal {
-                "内置显示器".into()
-            } else {
-                device.rsplit('\\').next().unwrap_or(&device).to_owned()
-            };
-        }
-        if !out.iter().any(|(d, _, _)| *d == device) {
-            out.push((device, name, internal));
+        if !out.iter().any(|(d, _, _)| *d == p.gdi) {
+            out.push((p.gdi, name, p.internal));
         }
     }
     out

@@ -380,3 +380,11 @@ notification area, and otherwise starts it by its app id (#45, #131).
 `messages.json` from the original's server is gone with the other removed
 online features (login, wallpaper downloads, built-in music, update check).
 
+
+**D50. Monitors keep the original's names.** `Monitor::identity` is the
+original's display id in decimal (`display_monitors.cpp`): a hash of the
+monitor's device paths from `QueryDisplayConfig`, else of its PnP ids,
+else of its GDI name, with colliding ids falling back to the GDI name
+(`lume_platform::display_id`, checked against the C++ output). The first
+Windows backend used `\\.\DISPLAYn`, which Windows renumbers and which no
+saved `screenIdentity` or per-screen wallpaper matched.

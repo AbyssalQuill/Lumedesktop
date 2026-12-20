@@ -13,6 +13,7 @@
 //! extraction, window enumeration) runs on backend worker threads and shows
 //! up as cached data plus a change event, so no call here may block.
 
+pub mod display_id;
 pub mod headless;
 pub mod media;
 pub mod system;
@@ -39,7 +40,8 @@ pub struct MonitorId(pub u64);
 #[derive(Debug, Clone, PartialEq)]
 pub struct Monitor {
     pub id: MonitorId,
-    /// Stable across reconnects (device path); stored in settings.
+    /// Stable across reconnects and renumbering; stored in settings. The
+    /// original's id in decimal ([`display_id`]).
     pub identity: String,
     /// Full bounds in virtual-desktop logical pixels.
     pub bounds: Rect,
