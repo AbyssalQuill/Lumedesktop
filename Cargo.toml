@@ -20,6 +20,7 @@ lume-material = { path = "crates/render/lume-material" }
 lume-config = { path = "crates/foundation/lume-config" }
 lume-shelf = { path = "crates/foundation/lume-shelf" }
 lume-calendar = { path = "crates/foundation/lume-calendar" }
+lume-todo = { path = "crates/foundation/lume-todo" }
 lume-launchpad = { path = "crates/features/lume-launchpad" }
 lume-control-center = { path = "crates/features/lume-control-center" }
 lume-field = { path = "crates/kit/lume-field" }

@@ -331,6 +331,10 @@ pub struct HeadlessHost {
     /// What [`Host::now`] answers; tests move it.
     pub clock: f64,
     /// What [`Host::local_time`] answers.
+    /// The time zone's rules every year (default UTC+8, no daylight time).
+    pub zone: crate::ZoneRules,
+    /// What `epoch_millis` answers.
+    pub epoch: i64,
     pub wall: crate::LocalTime,
     /// How many times [`Host::chime`] sounded.
     pub chimes: usize,
@@ -388,6 +392,11 @@ impl HeadlessHost {
             wallpapers: HeadlessWallpapers::default(),
             taskbar: HeadlessTaskbar::default(),
             clock: 0.0,
+            zone: crate::ZoneRules {
+                bias: -480,
+                ..crate::ZoneRules::default()
+            },
+            epoch: 0,
             wall: crate::LocalTime::default(),
             chimes: 0,
             cursors: BTreeMap::new(),
@@ -639,6 +648,14 @@ impl Host for HeadlessHost {
 
     fn zone_city(&self) -> Option<String> {
         Some("北京".into())
+    }
+
+    fn zone_rules(&self, _year: i32) -> Option<crate::ZoneRules> {
+        Some(self.zone)
+    }
+
+    fn epoch_millis(&self) -> i64 {
+        self.epoch
     }
 
     fn wallpapers(&mut self) -> &mut dyn crate::Wallpapers {

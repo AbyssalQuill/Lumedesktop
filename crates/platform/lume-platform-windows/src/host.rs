@@ -289,6 +289,14 @@ impl Host for WinHost {
         crate::clockwall::zone_city()
     }
 
+    fn zone_rules(&self, year: i32) -> Option<lume_platform::ZoneRules> {
+        crate::clockwall::zone_rules(year)
+    }
+
+    fn epoch_millis(&self) -> i64 {
+        crate::clockwall::epoch_millis()
+    }
+
     fn backdrop_luminance(&self, rect: Rect) -> Option<f32> {
         let (physical, _) = self.physical(rect);
         let c = physical.center();

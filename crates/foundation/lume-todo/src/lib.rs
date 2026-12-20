@@ -1,0 +1,23 @@
+//! To-do data, ported from the original's `core/todo`.
+//!
+//! - [`time`]: local time from the zone's rules; schedules; repeats.
+//! - [`model`]: tasks and the rules for changing them.
+//! - [`codec`]: `todo-data.json`, unknown keys kept.
+//! - [`store`]: the list on disk and the commands that change it.
+//! - [`view`]: what the calendar and the to-do widget list for a day.
+//!
+//! The original kept a list per signed-in account; with sign-in removed
+//! there is the `local` one, as the original used when signed out.
+
+pub mod codec;
+pub mod model;
+pub mod store;
+pub mod time;
+pub mod view;
+
+pub use model::{Color, Error, Patch, Reminder, Subtask, Task};
+pub use store::{Command, Source, Store};
+pub use time::{Clock, LocalDateTime, Millis, Recurrence, Schedule, ZoneClock};
+
+#[cfg(test)]
+mod tests;

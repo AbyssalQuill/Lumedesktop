@@ -466,6 +466,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lume-todo"
+version = "0.1.0"
+dependencies = [
+ "lume-calendar",
+ "serde_json",
+]
+
+[[package]]
 name = "lume-wallpaper"
 version = "0.1.0"
 dependencies = [

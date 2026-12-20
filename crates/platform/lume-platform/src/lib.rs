@@ -28,7 +28,7 @@ pub use system::{
     SystemDetail, SystemState,
 };
 pub use taskbar::Taskbar;
-pub use time::LocalTime;
+pub use time::{LocalTime, ZoneRules, ZoneSwitch};
 pub use wallpaper::{WallpaperKind, WallpaperSpec, WallpaperStatus, Wallpapers};
 
 use std::path::{Path, PathBuf};
@@ -501,6 +501,12 @@ pub trait Host {
     fn local_time(&self) -> LocalTime;
     /// The first city the system names for its time zone ("北京"), if any.
     fn zone_city(&self) -> Option<String>;
+    /// The user's time zone's rules for `year` (1–9999), as the system
+    /// keeps them; `None` when it cannot tell.
+    fn zone_rules(&self, year: i32) -> Option<ZoneRules>;
+    /// Milliseconds since 1970-01-01 UTC (saved timestamps, as the
+    /// original's to-do data).
+    fn epoch_millis(&self) -> i64;
     /// Average luminance (0 black … 1 white) of what is behind `rect`
     /// (virtual-desktop logical pixels), ignoring Lume's own surfaces.
     fn backdrop_luminance(&self, rect: Rect) -> Option<f32>;
