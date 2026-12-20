@@ -4,7 +4,10 @@
 
 use lume_geometry::{Point, Rect};
 
-use crate::theme::Theme;
+use crate::theme::{BoardView, Theme};
+
+/// One button of the board's 全 / 日 / 周 / 月 switcher.
+const BOARD_SEGMENT: f32 = 34.0;
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::new(x, y, w.max(0.0), h.max(0.0))
@@ -20,6 +23,10 @@ pub enum Hit {
     Today,
     /// A cell of the grid, 0–41.
     Day(usize),
+    /// The board's 全 / 日 / 周 / 月 switcher.
+    View(usize),
+    /// The board's + (a new to-do on the chosen day).
+    Create,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +63,21 @@ pub struct Layout {
     pub compact_picker: bool,
     /// Lower than the smallest full layout: cells hold the number alone.
     pub strip: bool,
+    /// The to-do board's parts (`BoardLayout`): the area inside the
+    /// padding, the chosen day's heading, 今天, the switcher, +, the
+    /// next-item card, the day's list, what is coming, and the area the
+    /// day, week and month views fill.
+    pub content: Rect,
+    pub board_heading: Rect,
+    pub board_today: Rect,
+    pub board_views: [Rect; 4],
+    pub create: Rect,
+    pub board_next: Rect,
+    pub board_day: Rect,
+    pub board_upcoming: Rect,
+    pub board_body: Rect,
+    /// What the board drew that takes clicks and scrolls.
+    pub agenda: crate::board::Agenda,
 }
 
 impl Default for Layout {
@@ -91,6 +113,16 @@ impl Default for Layout {
             corner_radius: 22.0,
             compact_picker: false,
             strip: false,
+            content: Rect::ZERO,
+            board_heading: Rect::ZERO,
+            board_today: Rect::ZERO,
+            board_views: [Rect::ZERO; 4],
+            create: Rect::ZERO,
+            board_next: Rect::ZERO,
+            board_day: Rect::ZERO,
+            board_upcoming: Rect::ZERO,
+            board_body: Rect::ZERO,
+            agenda: crate::board::Agenda::default(),
         }
     }
 }
@@ -99,10 +131,11 @@ impl Layout {
     /// `rows`: the week rows the grid is divided into (4–6).
     pub fn new(theme: Theme, width: f32, height: f32, title_width: f32, rows: usize) -> Self {
         let rows = rows.clamp(4, 6);
-        match theme.drawn() {
+        match theme {
             t if t.is_square() => Self::default(),
             Theme::Island if height < 200.0 => Self::island_strip(width, height, rows),
             Theme::Island => Self::island(width, height, rows),
+            Theme::Todo => Self::board(BoardView::All, width, height, title_width, rows),
             t => Self::month(t == Theme::Spacious, width, height, title_width, rows),
         }
     }
@@ -340,17 +373,146 @@ impl Layout {
         l
     }
 
+    /// The to-do board (`BoardLayout`). The month sits on the right in 全
+    /// (dropped below 460 wide); 日, 周 and 月 fill the area under the
+    /// header.
+    pub fn board(view: BoardView, width: f32, height: f32, title_width: f32, rows: usize) -> Self {
+        let mut l = Self::default();
+        let compact = width <= 560.0 || height <= 400.0;
+        let (px, pt, pb) = if compact {
+            (16.0, 14.0, 12.0)
+        } else {
+            (22.0, 20.0, 18.0)
+        };
+        let (w, h) = (
+            (width - 2.0 * px - 2.0).max(0.0),
+            (height - pt - pb - 2.0).max(0.0),
+        );
+        let (x, y) = (px + 1.0, pt + 1.0);
+        l.content = rect(x, y, w, h);
+        let all = view == BoardView::All;
+        let single = width < 460.0;
+        let rw = if single {
+            0.0
+        } else {
+            (w * 0.46).clamp(180.0, 380.0)
+        };
+        let gap = if single {
+            0.0
+        } else if compact {
+            14.0
+        } else {
+            24.0
+        };
+        let rx = x + w - rw;
+        let lw = (w - rw - gap).max(0.0);
+        l.month_font = 15.0;
+        l.year_font = 15.0;
+        l.weekday_font = 12.0;
+        l.day_font = if compact { 13.0 } else { 15.0 };
+        l.number_diameter = if compact { 24.0 } else { 28.0 };
+        l.board_heading = rect(x, y, lw, 54.0);
+        l.board_today = rect(x + lw - 52.0, y + 3.0, 52.0, 26.0);
+        let (mut seg_x, mut seg_y) = (l.board_today.x() - 36.0 - 4.0 * BOARD_SEGMENT, y + 3.0);
+        let mut top = y + if compact { 62.0 } else { 70.0 };
+        if seg_x < x + 150.0 {
+            (seg_x, seg_y) = (x, y + 58.0);
+            top = seg_y + 26.0 + if compact { 8.0 } else { 12.0 };
+        }
+        for (i, r) in l.board_views.iter_mut().enumerate() {
+            *r = rect(seg_x + i as f32 * BOARD_SEGMENT, seg_y, BOARD_SEGMENT, 26.0);
+        }
+        let title_width = if title_width <= 0.0 {
+            96.0
+        } else {
+            title_width
+        };
+        if !single {
+            let tw = (title_width + 8.0).clamp(0.0, (rw - 68.0).max(0.0));
+            l.previous = rect(rx, y + 1.0, 30.0, 30.0);
+            l.next = rect(rx + rw - 30.0, y + 1.0, 30.0, 30.0);
+            l.title = rect(rx + (rw - tw) / 2.0, y + 1.0, tw, 30.0);
+        } else if !all {
+            let tw = (title_width + 8.0).clamp(0.0, (w - 68.0).max(0.0));
+            l.previous = rect(x, top, 30.0, 30.0);
+            l.next = rect(x + w - 30.0, top, 30.0, 30.0);
+            l.title = rect(x + (w - tw) / 2.0, top, tw, 30.0);
+            top += 38.0;
+        }
+        if all {
+            let bottom = if height >= 380.0 {
+                (h * 0.22).clamp(88.0, 140.0)
+            } else {
+                0.0
+            };
+            l.board_upcoming = rect(x, l.content.bottom() - bottom, w, bottom);
+            let upper = if bottom > 0.0 {
+                l.board_upcoming.y() - 14.0
+            } else {
+                l.content.bottom()
+            };
+            if !single {
+                l.weekdays = rect(rx, y + 38.0, rw, 20.0);
+                l.days = rect(
+                    rx,
+                    l.weekdays.bottom() + 4.0,
+                    rw,
+                    upper - l.weekdays.bottom() - 4.0,
+                );
+                l.cells(rows);
+            }
+            let card = if compact { 64.0 } else { 76.0 };
+            l.board_next = rect(x, top, lw, card);
+            l.board_day = rect(
+                x,
+                l.board_next.bottom() + 14.0,
+                lw,
+                upper - l.board_next.bottom() - 14.0,
+            );
+        } else {
+            l.board_body = rect(x, top, w, l.content.bottom() - top);
+            if view == BoardView::Month {
+                l.weekdays = rect(x, top, w, 20.0);
+                l.days = rect(x, top + 22.0, w, l.content.bottom() - top - 22.0);
+                l.cells(6);
+            }
+        }
+        l.create = rect(l.board_today.x() - 32.0, y + 2.0, 28.0, 28.0);
+        l.compact_picker = width <= 360.0 || height <= 360.0;
+        let pw = 304.0f32.min((width - 40.0).max(0.0));
+        let ph: f32 = if l.compact_picker { 203.0 } else { 231.0 };
+        let py = l.title.bottom() + 6.0;
+        l.picker = rect(
+            (l.title.x() + l.title.width() / 2.0 - pw / 2.0)
+                .clamp(1.0, (width - pw - 1.0).max(1.0)),
+            py,
+            pw,
+            ph.min((height - py - 1.0).max(0.0)),
+        );
+        l.corner_radius = 22.0f32.max((width * 0.064_705_88).min(height * 0.061_111_11));
+        l
+    }
+
     pub fn hit(&self, at: Point) -> Option<Hit> {
-        [
+        let mut parts = vec![
             (self.previous, Hit::Previous),
             (self.title, Hit::Title),
             (self.next, Hit::Next),
+            (self.create, Hit::Create),
             (self.island_today, Hit::Today),
-        ]
-        .into_iter()
-        .find(|(r, _)| r.contains(at))
-        .map(|(_, h)| h)
-        .or_else(|| self.cells.iter().position(|c| c.contains(at)).map(Hit::Day))
+            (self.board_today, Hit::Today),
+        ];
+        parts.extend(
+            self.board_views
+                .iter()
+                .enumerate()
+                .map(|(i, r)| (*r, Hit::View(i))),
+        );
+        parts
+            .into_iter()
+            .find(|(r, _)| r.contains(at))
+            .map(|(_, h)| h)
+            .or_else(|| self.cells.iter().position(|c| c.contains(at)).map(Hit::Day))
     }
 
     /// The day's highlight, centred in its cell.

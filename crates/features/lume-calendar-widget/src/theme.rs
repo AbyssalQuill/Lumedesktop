@@ -8,8 +8,8 @@ pub enum Theme {
     Spacious,
     /// Sunday first, beside a big summary of the day.
     Split,
-    /// The to-do board. It draws as [`Theme::Split`] until the to-do module
-    /// lands; its profile and settings are kept as they are.
+    /// The to-do board: the chosen day, the next item, the month and
+    /// what is coming, or a day, week or month of items ([`BoardView`]).
     Todo,
     /// The day on the left, the month on the right.
     Island,
@@ -90,15 +90,6 @@ impl Theme {
         i32::from(matches!(self, Self::Spacious | Self::Island))
     }
 
-    /// The theme as drawn now (see [`Theme::Todo`]).
-    pub fn drawn(self) -> Self {
-        if self == Self::Todo {
-            Self::Split
-        } else {
-            self
-        }
-    }
-
     pub fn min_width(self) -> f32 {
         if self.is_square() { 152.0 } else { 320.0 }
     }
@@ -110,3 +101,39 @@ impl Theme {
 
 pub const MAX_WIDTH: f32 = 1440.0;
 pub const MAX_HEIGHT: f32 = 720.0;
+
+/// The to-do board's views: 全 / 日 / 周 / 月.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum BoardView {
+    #[default]
+    All,
+    Day,
+    Week,
+    Month,
+}
+
+impl BoardView {
+    pub const ALL: [Self; 4] = [Self::All, Self::Day, Self::Week, Self::Month];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Day => "day",
+            Self::Week => "week",
+            Self::Month => "month",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|v| v.name() == name)
+    }
+
+    pub fn label(self) -> &'static str {
+        ["全", "日", "周", "月"][self as usize]
+    }
+
+    /// 日 and 周 draw an hour grid.
+    pub fn timed(self) -> bool {
+        matches!(self, Self::Day | Self::Week)
+    }
+}

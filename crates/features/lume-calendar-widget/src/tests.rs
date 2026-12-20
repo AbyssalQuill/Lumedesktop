@@ -370,3 +370,91 @@ fn the_split_summary_counts_the_year() {
     assert!(t.iter().any(|t| t == "2026年12月"), "{t:?}");
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
+
+#[test]
+fn the_board_ticks_items_off_switches_views_and_asks_for_the_editor() {
+    use lume_calendar::zone::{LocalDateTime, ZoneClock};
+    use lume_todo::{Clock, Command, Patch, Schedule, Store};
+    use lume_widget::Request;
+
+    use crate::theme::BoardView;
+
+    let path = temp("board");
+    let dir = path.parent().unwrap().join("todo-data").join("local");
+    let mut host = host();
+    let zone = host.zone;
+    let clock = ZoneClock::new(move |_| Some(zone));
+    host.epoch = clock
+        .instant(&LocalDateTime::at(Date::new(2026, 12, 20), 21, 0))
+        .unwrap();
+    let start = clock
+        .instant(&LocalDateTime::at(Date::new(2026, 12, 20), 22, 0))
+        .unwrap();
+    let mut store = Store::open(&dir, &clock);
+    store
+        .dispatch(
+            &Command::Add(Patch {
+                title: Some("背单词".into()),
+                schedule: Some(Schedule {
+                    start,
+                    end: start + 1_800_000,
+                }),
+                ..Patch::default()
+            }),
+            host.epoch,
+            &clock,
+            &mut || "a".into(),
+        )
+        .unwrap();
+    let mut prefs = Prefs {
+        enabled: true,
+        theme: Theme::Todo,
+        ..Prefs::default()
+    };
+    prefs.profile_mut().placed = true;
+    let mut c = Calendar::with(1, &path, prefs);
+    let mut board = Board::default();
+    c.start(&mut host, &mut board);
+    let s = c.surface().unwrap();
+    let t = texts(&host, s);
+    assert!(
+        t.contains(&"背单词".to_owned()) && t.contains(&"下一项".to_owned()),
+        "{t:?}"
+    );
+    // The ring in the day's list ticks it off and tells the others.
+    let ring = c.layout().agenda.rows.iter().find_map(|r| r.check).unwrap();
+    press(&mut c, &mut host, &mut board, s, ring.center());
+    assert!(board.take_data_changed());
+    assert!(Store::open(&dir, &clock).tasks()[0].completed);
+    // The row itself opens the editor on it; + on a new one.
+    let row = c
+        .layout()
+        .agenda
+        .rows
+        .iter()
+        .find(|r| r.check.is_some())
+        .unwrap()
+        .rect;
+    press(
+        &mut c,
+        &mut host,
+        &mut board,
+        s,
+        Point::new(row.right() - 40.0, row.center().y),
+    );
+    let plus = c.layout().create.center();
+    press(&mut c, &mut host, &mut board, s, plus);
+    let asks = c.take_requests();
+    assert!(
+        matches!(&asks[..], [Request::EditTodo { task: Some(a), .. }, Request::EditTodo { task: None, .. }] if a == "a"),
+        "{asks:?}"
+    );
+    // 周 is kept in the file and steps a week at a time.
+    let week = c.layout().board_views[2].center();
+    press(&mut c, &mut host, &mut board, s, week);
+    assert_eq!(Prefs::load(&path).board_view, BoardView::Week);
+    let next = c.layout().next.center();
+    press(&mut c, &mut host, &mut board, s, next);
+    assert_eq!(c.model().selected(), Date::new(2026, 12, 27));
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}

@@ -6,21 +6,25 @@ use std::path::{Path, PathBuf};
 
 use lume_calendar::Date;
 use lume_geometry::{Point, Rect, Size, Vector};
+use lume_platform::time::with_clock;
 use lume_platform::{
     Button, Event, Host, Layer, LocalTime, Menu, MenuItem, PointerEvent, SurfaceId, SurfaceSpec,
     TimerId,
 };
 use lume_scene::{Align, Color, Op, Scene, TextStyle};
+use lume_todo::view::Days;
+use lume_todo::{Command, Store, new_id};
 use lume_widget::frame::{self, Options, Outcome, Resize};
 use lume_widget::menu::{self, Common};
 use lume_widget::{Board, Frame, Request, Widget, place};
 
+use crate::board::{self, Todos};
 use crate::draw::{self, View};
 use crate::layout::{Hit, Layout};
 use crate::model::Model;
 use crate::picker::{self, Picker};
 use crate::prefs::Prefs;
-use crate::theme::{MAX_HEIGHT, MAX_WIDTH, Theme};
+use crate::theme::{BoardView, MAX_HEIGHT, MAX_WIDTH, Theme};
 
 /// 样式一–四 are 13–16 and 样式五–八 1470–1473, as in the original.
 fn theme_id(theme: Theme) -> u32 {
@@ -84,11 +88,17 @@ pub struct Calendar {
     /// A press on a part of the calendar, not a drag.
     pressed: bool,
     requests: Vec<Request>,
+    /// The shared to-do list (`todo-data/local`), opened on first use.
+    todo_dir: PathBuf,
+    store: Option<Store>,
+    /// Counts the list's changes, so the days shown are listed again.
+    generation: u64,
+    todos: Option<(Vec<Date>, u64, Todos)>,
 }
 
 impl Calendar {
     pub fn with(key: u32, path: &Path, prefs: Prefs) -> Self {
-        let model = Model::new(Date::new(1970, 1, 1), prefs.theme.drawn());
+        let model = Model::new(Date::new(1970, 1, 1), prefs.theme);
         Self {
             key,
             path: path.to_path_buf(),
@@ -104,6 +114,188 @@ impl Calendar {
             wheel: 0.0,
             pressed: false,
             requests: Vec::new(),
+            todo_dir: path
+                .parent()
+                .unwrap_or(Path::new("."))
+                .join("todo-data")
+                .join("local"),
+            store: None,
+            generation: 0,
+            todos: None,
+        }
+    }
+
+    /// The themes that show the to-do list.
+    fn shows_todos(&self) -> bool {
+        matches!(
+            self.prefs.theme,
+            Theme::Spacious | Theme::Split | Theme::Todo
+        )
+    }
+
+    /// Reads the list again if it changed on disk.
+    fn reread(&mut self, host: &dyn Host) {
+        if !self.shows_todos() {
+            return;
+        }
+        let dir = &self.todo_dir;
+        let store = &mut self.store;
+        let changed = with_clock(host, |clock| {
+            if let Some(s) = store {
+                s.refresh(clock)
+            } else {
+                *store = Some(Store::open(dir, clock));
+                true
+            }
+        });
+        if changed {
+            self.generation += 1;
+        }
+    }
+
+    /// The list for the days shown, listed again when they or it change.
+    fn todos(&mut self, host: &dyn Host) -> Option<&Todos> {
+        if !self.shows_todos() {
+            return None;
+        }
+        if self.store.is_none() {
+            self.reread(host);
+        }
+        let store = self.store.as_ref()?;
+        let dates = board::dates(&self.model);
+        let now = host.epoch_millis();
+        let fresh = self
+            .todos
+            .as_ref()
+            .is_some_and(|(d, g, _)| *d == dates && *g == self.generation);
+        if !fresh {
+            let days = with_clock(host, |clock| Days::new(store.tasks(), &dates, clock));
+            let usable = store.writable();
+            let status = if usable {
+                String::new()
+            } else {
+                "日程读取失败，数据暂不可写".into()
+            };
+            self.todos = Some((
+                dates,
+                self.generation,
+                Todos {
+                    days,
+                    now,
+                    usable,
+                    status,
+                },
+            ));
+        }
+        let (_, _, t) = self.todos.as_mut()?;
+        t.now = now;
+        Some(t)
+    }
+
+    /// Ticks an item off or back (`AgendaAction`).
+    fn toggle_done(&mut self, host: &mut dyn Host, board: &mut Board, row: usize) {
+        let Some((_, _, t)) = &self.todos else { return };
+        let Some(task) = t.days.rows.get(row) else {
+            return;
+        };
+        if task.projected {
+            return;
+        }
+        let command = if task.completed {
+            Command::Restore(task.id.clone())
+        } else {
+            Command::Complete(task.id.clone())
+        };
+        let now = host.epoch_millis();
+        let Some(store) = self.store.as_mut() else {
+            return;
+        };
+        match with_clock(host, |clock| {
+            store.dispatch(&command, now, clock, &mut new_id)
+        }) {
+            Ok(_) => {
+                self.generation += 1;
+                board.data_changed();
+            }
+            Err(e) => eprintln!("[lume] calendar: to-do not saved: {e:?}"),
+        }
+    }
+
+    /// Opens the editor on a row's task (its series, for an occurrence).
+    fn edit(&mut self, row: Option<usize>) {
+        let task = row.and_then(|row| {
+            let (_, _, t) = self.todos.as_ref()?;
+            let stored = t.days.stored(row);
+            t.days.rows.get(stored).map(|task| task.id.clone())
+        });
+        self.requests.push(Request::EditTodo {
+            task,
+            day: self.model.selected(),
+            near: self.frame.bounds(),
+        });
+    }
+
+    /// A press on the board's items; `true` when it took the press.
+    fn agenda_click(&mut self, host: &mut dyn Host, board: &mut Board, at: Point) -> bool {
+        if self.prefs.theme != Theme::Todo {
+            return false;
+        }
+        let rows = &self.layout.agenda.rows;
+        if let Some(r) = rows
+            .iter()
+            .find(|r| r.check.is_some_and(|c| c.contains(at)))
+        {
+            let row = r.row;
+            self.toggle_done(host, board, row);
+            return true;
+        }
+        if let Some(r) = rows.iter().find(|r| r.rect.contains(at)) {
+            let row = r.row;
+            self.edit(Some(row));
+            return true;
+        }
+        false
+    }
+
+    /// The wheel on the board (`WM_MOUSEWHEEL` for the to-do theme).
+    fn board_wheel(&mut self, at: Point, dy: f32, ctrl: bool) -> bool {
+        let delta = -dy;
+        let a = &self.layout.agenda;
+        let s = &mut self.view.board;
+        match self.prefs.board_view {
+            v if v.timed() => {
+                let base = s.grid.unwrap_or(a.scroll);
+                if ctrl {
+                    // Zoom around the pointer, from the whole day to three times the hour.
+                    let old = s.zoom.max(a.min_zoom);
+                    let factor = if delta < 0.0 { 1.2 } else { 1.0 / 1.2 };
+                    let next = (old * factor).clamp(a.min_zoom, 3.0);
+                    let anchor = (at.y - a.grid.y()).clamp(0.0, a.grid.height());
+                    s.zoom = next;
+                    s.grid = Some(((base + anchor) * next / old - anchor).max(0.0));
+                } else {
+                    s.grid = Some((base + delta * 48.0).clamp(0.0, a.max_scroll));
+                }
+                true
+            }
+            BoardView::Month => match self.layout.hit(at) {
+                Some(Hit::Day(i)) => {
+                    let max = a.cell_max.get(i).copied().unwrap_or(0.0);
+                    s.cells[i] = (s.cells[i] + delta * 38.0).clamp(0.0, max);
+                    true
+                }
+                _ => false,
+            },
+            _ => {
+                if self.layout.board_day.contains(at) {
+                    s.day = (s.day + delta * 34.0).clamp(0.0, a.day_max);
+                } else if self.layout.board_upcoming.contains(at) {
+                    s.upcoming = (s.upcoming + delta * 50.0).clamp(0.0, a.upcoming_max);
+                } else {
+                    return false;
+                }
+                true
+            }
         }
     }
 
@@ -233,6 +425,12 @@ impl Calendar {
                 + f64::from(now.millis) / 1000.0;
             86_400.0 - seconds
         };
+        // The board's next item and the time line move: every 15 s.
+        let after = if self.prefs.theme == Theme::Todo {
+            after.min(15.0)
+        } else {
+            after
+        };
         self.tick = Some(host.set_timer(after.max(0.001)));
     }
 
@@ -241,6 +439,8 @@ impl Calendar {
         let size = self.frame.bounds().size;
         let mut scene = Scene::new(size);
         self.view.picker = self.popup.as_ref().map(|_| self.layout.picker);
+        self.todos(host);
+        let todos = self.todos.as_ref().map(|(_, _, t)| t);
         self.layout = draw::draw(
             host,
             &mut scene,
@@ -249,6 +449,7 @@ impl Calendar {
             size,
             &self.view,
             &host.local_time(),
+            todos,
         );
         frame::draw_guides(&mut scene, size, self.frame.guides(board));
         host.set_hit_region(surface, &[Rect::new(0.0, 0.0, size.width, size.height)]);
@@ -268,9 +469,9 @@ impl Calendar {
         let hit = self.layout.hit(at)?;
         if let Hit::Day(i) = hit {
             let cell = self.model.grid()[i];
-            let shown = match self.prefs.theme.drawn() {
+            let shown = match self.prefs.theme {
                 Theme::Spacious => cell.selectable,
-                Theme::Island | Theme::Split => cell.current_month,
+                Theme::Island | Theme::Split | Theme::Todo => cell.current_month,
                 _ => false,
             };
             let covered = self.popup.is_some() && self.layout.picker.contains(at);
@@ -283,11 +484,32 @@ impl Calendar {
         if hit != Hit::Title {
             self.close_picker(host);
         }
+        let timed = self.prefs.theme == Theme::Todo && self.prefs.board_view.timed();
         match hit {
             Hit::Title => self.toggle_picker(host),
             Hit::Today => {
                 self.model.return_to_today();
                 self.model.select(self.model.today());
+                self.view.board.grid = None;
+            }
+            Hit::View(i) => {
+                self.view.board.grid = None;
+                if let Some(&v) = BoardView::ALL.get(i)
+                    && v != self.prefs.board_view
+                {
+                    self.prefs.board_view = v;
+                    self.save();
+                }
+            }
+            Hit::Create => self.edit(None),
+            // 日 and 周 step by a day or a week; the month follows.
+            Hit::Previous | Hit::Next if timed => {
+                let week = self.prefs.board_view == BoardView::Week;
+                let step = if week { 7 } else { 1 } * if hit == Hit::Next { 1 } else { -1 };
+                if let Some(d) = self.model.selected().add_days(step) {
+                    self.model.set_month(d.year, d.month);
+                    self.model.select(d);
+                }
             }
             Hit::Previous => {
                 self.model.step_month(-1);
@@ -297,6 +519,8 @@ impl Calendar {
             }
             Hit::Day(i) => {
                 let date = self.model.grid()[i].date;
+                self.view.board.day = 0.0;
+                self.view.board.grid = None;
                 self.model.select(date);
             }
         }
@@ -507,7 +731,7 @@ impl Calendar {
             let target = self.prefs.profile_mut();
             (target.x, target.y, target.placed) = (current.x, current.y, true);
         }
-        self.model.set_theme(theme.drawn());
+        self.model.set_theme(theme);
         self.wheel = 0.0;
         self.view = View::default();
         self.save();
@@ -556,10 +780,16 @@ impl Calendar {
         surface: SurfaceId,
         event: PointerEvent,
         at: Point,
+        ctrl: bool,
     ) {
         match event {
             PointerEvent::Down(Button::Primary) if !self.frame.busy() => {
                 self.hide_tooltip(host);
+                if self.popup.is_none() && self.agenda_click(host, board, at) {
+                    self.pressed = true;
+                    self.draw(host, board);
+                    return;
+                }
                 if let Some(hit) = self.hit(at) {
                     self.pressed = true;
                     if matches!(hit, Hit::Previous | Hit::Next) {
@@ -580,9 +810,9 @@ impl Calendar {
                 return;
             }
             PointerEvent::Move if !self.frame.busy() && !self.pressed => {
-                let hover = self.hit(at).filter(|h| {
-                    !matches!(h, Hit::Day(_)) || self.prefs.theme.drawn() == Theme::Island
-                });
+                let hover = self
+                    .hit(at)
+                    .filter(|h| !matches!(h, Hit::Day(_)) || self.prefs.theme == Theme::Island);
                 if hover != self.view.hover {
                     self.view.hover = hover;
                     self.draw(host, board);
@@ -596,6 +826,12 @@ impl Calendar {
                     self.view.pressed = None;
                     self.draw(host, board);
                 }
+            }
+            PointerEvent::Scroll { dy, .. } if self.prefs.theme == Theme::Todo => {
+                if !self.frame.busy() && self.board_wheel(at, dy, ctrl) {
+                    self.draw(host, board);
+                }
+                return;
             }
             PointerEvent::Scroll { dy, .. } if self.prefs.theme == Theme::Island => {
                 if self.frame.busy() {
@@ -654,9 +890,9 @@ impl Widget for Calendar {
                 surface,
                 position,
                 event,
-                ..
+                modifiers,
             } if Some(*surface) == self.surface => {
-                self.pointer(host, board, *surface, *event, *position);
+                self.pointer(host, board, *surface, *event, *position, modifiers.ctrl);
             }
             Event::Pointer {
                 surface,
@@ -700,6 +936,7 @@ impl Widget for Calendar {
             } if *token == self.menu_token() => self.chose(host, board, *id),
             Event::Timer(id) if Some(*id) == self.tick => {
                 self.tick = None;
+                self.reread(host);
                 self.model.set_today(today(&host.local_time()));
                 self.draw(host, board);
                 self.arm(host);
@@ -728,6 +965,7 @@ impl Widget for Calendar {
     }
 
     fn redraw(&mut self, host: &mut dyn Host, board: &Board) {
+        self.reread(host);
         self.draw(host, board);
     }
 
@@ -763,7 +1001,7 @@ impl lume_widget::Instance for Calendar {
     }
 
     fn start(&mut self, host: &mut dyn Host, board: &mut Board) {
-        self.model = Model::new(today(&host.local_time()), self.prefs.theme.drawn());
+        self.model = Model::new(today(&host.local_time()), self.prefs.theme);
         self.apply(host, board);
     }
 }

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 lume-calendar.workspace = true
+lume-todo.workspace = true
 lume-geometry.workspace = true
 lume-platform.workspace = true
 lume-scene.workspace = true

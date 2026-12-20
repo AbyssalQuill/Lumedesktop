@@ -34,6 +34,7 @@ fn main() {
     panels(&out.join("panel-widgets"));
     calendars(&out.join("calendar-themes"));
     todo_sheet(&out.join("todo-editor"));
+    todo_board(&out.join("calendar-todo"));
     for (name, luminance, wallpaper) in [
         ("dark", 0.2, Color::rgb(0x2b, 0x3a, 0x4a)),
         ("light", 0.9, Color::rgb(0xe9, 0xed, 0xf2)),
@@ -643,7 +644,7 @@ fn calendars(base: &Path) {
             theme,
             ..Prefs::default()
         };
-        let model = Model::new(today, theme.drawn());
+        let model = Model::new(today, theme);
         let mut scene = Scene::new(size);
         let layout = draw::draw(
             &host,
@@ -653,6 +654,7 @@ fn calendars(base: &Path) {
             size,
             &draw::View::default(),
             &host.wall,
+            None,
         );
         let inner = lume_scene::svg::to_svg(&scene, &lume_icons::inner, None);
         let _ = write!(svg, r#"<g transform="translate({x},{y})">{inner}</g>"#);
@@ -792,6 +794,106 @@ fn todo_sheet(base: &Path) {
             20.0 + i as f32 * 600.0
         );
     }
+    svg.push_str("</svg>");
+    raster(base, &svg);
+}
+
+/// The calendar's to-do board (样式三) in its four views, and the split
+/// month with items in its days.
+fn todo_board(base: &Path) {
+    use lume_calendar::Date;
+    use lume_calendar::zone::{Clock as _, LocalDateTime, ZoneClock};
+    use lume_calendar_widget::board::{Todos, dates};
+    use lume_calendar_widget::{Prefs, Theme, draw, model::Model, theme::BoardView};
+    use lume_geometry::Size;
+    use lume_scene::Scene;
+    use lume_todo::{Color as Label, Command, Patch, Schedule, Store};
+    use std::fmt::Write as _;
+    let dir = std::env::temp_dir().join(format!("lume-preview-board-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut host = HeadlessHost::new();
+    host.wall = lume_platform::LocalTime {
+        year: 2026,
+        month: 12,
+        day: 20,
+        hour: 9,
+        minute: 20,
+        second: 0,
+        millis: 0,
+    };
+    let zone = host.zone;
+    let clock = ZoneClock::new(move |_| Some(zone));
+    let today = Date::new(2026, 12, 20);
+    let at = |d: i32, h: i32, m: i32| {
+        clock
+            .instant(&LocalDateTime::at(Date::new(2026, 12, d), h, m))
+            .unwrap_or(0)
+    };
+    host.epoch = at(20, 9, 20);
+    let mut store = Store::open(&dir, &clock);
+    let items = [
+        ("早读英语", 20, 8, 0, 40, Label::Green),
+        ("数据库实验报告", 20, 10, 0, 90, Label::Blue),
+        ("小组讨论", 20, 10, 30, 60, Label::Orange),
+        ("跑步", 20, 18, 30, 45, Label::None),
+        ("高数复习", 21, 14, 0, 120, Label::Red),
+        ("取快递", 22, 12, 0, 20, Label::Yellow),
+        ("期末考试：操作系统", 24, 9, 0, 120, Label::Red),
+        ("寄明信片", 26, 16, 0, 30, Label::None),
+    ];
+    for (n, (title, d, h, m, minutes, color)) in items.into_iter().enumerate() {
+        let start = at(d, h, m);
+        let patch = Patch {
+            title: Some(title.into()),
+            schedule: Some(Schedule {
+                start,
+                end: start + i64::from(minutes) * 60_000,
+            }),
+            color: Some(color),
+            ..Patch::default()
+        };
+        let _ = store.dispatch(&Command::Add(patch), host.epoch, &clock, &mut || {
+            format!("t{n}")
+        });
+    }
+    let shots = [
+        (Theme::Todo, BoardView::All, (20.0, 20.0)),
+        (Theme::Todo, BoardView::Day, (880.0, 20.0)),
+        (Theme::Todo, BoardView::Week, (20.0, 560.0)),
+        (Theme::Todo, BoardView::Month, (880.0, 560.0)),
+    ];
+    let size = Size::new(820.0, 500.0);
+    let mut svg = String::from(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="1720" height="1100" viewBox="0 0 1720 1100"><rect width="1720" height="1100" fill="#33495e"/>"##,
+    );
+    for (theme, view, (x, y)) in shots {
+        let prefs = Prefs {
+            theme,
+            board_view: view,
+            ..Prefs::default()
+        };
+        let model = Model::new(today, theme);
+        let todos = Todos {
+            days: lume_todo::view::Days::new(store.tasks(), &dates(&model), &clock),
+            now: host.epoch,
+            usable: true,
+            status: String::new(),
+        };
+        let mut scene = Scene::new(size);
+        draw::draw(
+            &host,
+            &mut scene,
+            &prefs,
+            &model,
+            size,
+            &draw::View::default(),
+            &host.wall,
+            Some(&todos),
+        );
+        let inner = lume_scene::svg::to_svg(&scene, &lume_icons::inner, None);
+        let _ = write!(svg, r#"<g transform="translate({x},{y})">{inner}</g>"#);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
     svg.push_str("</svg>");
     raster(base, &svg);
 }

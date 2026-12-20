@@ -559,3 +559,22 @@ fixed-time reminder. Its rules (what a task shows as, which fields
 changed, the schedule from the form, the hint line) are
 `lume_todo::sheet`, tested without a window. The text field gained a
 length limit and a notes mode (line breaks, Up and Down).
+
+**D62. The calendar's to-do board (样式三) and items in day cells.** The
+to-do theme now draws as the original's board instead of standing in as
+split: the chosen day's heading with the 全 / 日 / 周 / 月 switcher, +
+and 今天; in 全 the next item (with how long until it starts), the day's
+list with rings to tick items off, the month with a dot under busy days
+and the coming two weeks; in 日 and 周 an hour grid with items as blocks
+in lanes, untimed items in a strip above, the time now on today and
+Ctrl+wheel zoom; in 月 the month with item bars that scroll inside each
+cell. ‹ › step by a day or a week in 日 and 周. The view is kept in
+`boardView`. Clicking an item opens the editor on it (on its series, for
+a later occurrence, which is ticked off through its series and not ahead
+of time). The spacious and split months show up to three items in a day
+with items, as the original did. The calendar keeps its own store of the
+list and reads it again when another widget or the editor changes it;
+the board looks at the clock every 15 seconds. The original's agenda pane
+for spacious and split had no button to open it (its rect was never laid
+out), so it only appeared when a reminder opened a task; it comes back
+with island reminders.

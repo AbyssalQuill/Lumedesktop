@@ -234,6 +234,7 @@ dependencies = [
  "lume-geometry",
  "lume-platform",
  "lume-scene",
+ "lume-todo",
  "lume-widget",
  "serde_json",
 ]

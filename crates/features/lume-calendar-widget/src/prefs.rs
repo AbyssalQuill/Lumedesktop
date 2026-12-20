@@ -17,7 +17,7 @@ use lume_scene::Color;
 use lume_widget::WidgetMaterial;
 use serde_json::{Map, Value, json};
 
-use crate::theme::{COUNT, MAX_HEIGHT, MAX_WIDTH, Theme};
+use crate::theme::{BoardView, COUNT, MAX_HEIGHT, MAX_WIDTH, Theme};
 
 /// `0xRRGGBB` and its opacity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,7 +160,7 @@ pub struct Prefs {
     pub theme: Theme,
     pub locked: bool,
     /// The to-do board's view (all, day, week, month), kept for it.
-    pub board_view: String,
+    pub board_view: BoardView,
     /// In the file's order ([`Theme::slot`]).
     pub profiles: [Profile; COUNT],
     pub looks: [Look; COUNT],
@@ -172,7 +172,7 @@ impl Default for Prefs {
             enabled: false,
             theme: Theme::Spacious,
             locked: false,
-            board_view: "all".into(),
+            board_view: BoardView::All,
             profiles: std::array::from_fn(|slot| match Theme::at_slot(slot) {
                 Theme::Todo => Profile::sized(820, 500),
                 t if t.is_square() => Profile::sized(190, 190),
@@ -230,11 +230,7 @@ impl Prefs {
             ..Self::default()
         };
         if let Some(view) = o.get("boardView") {
-            let view = view.as_str()?;
-            if !["all", "day", "week", "month"].contains(&view) {
-                return None;
-            }
-            p.board_view = view.into();
+            p.board_view = BoardView::parse(view.as_str()?)?;
         }
         let profiles = o.get("profiles")?.as_object()?;
         let mut seen = [false; COUNT];
@@ -360,7 +356,7 @@ impl Prefs {
         }
         json!({
             "version": 6, "enabled": self.enabled, "theme": self.theme.name(),
-            "locked": self.locked, "boardView": self.board_view, "profiles": profiles,
+            "locked": self.locked, "boardView": self.board_view.name(), "profiles": profiles,
         })
     }
 

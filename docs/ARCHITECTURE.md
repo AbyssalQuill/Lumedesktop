@@ -45,7 +45,7 @@ lumedesktop/
       ├─ lume-taskbar/            任务栏：自动隐藏、完全隐藏、Win10 透明，崩溃可恢复    ✓
       ├─ lume-desktop/            桌面图标、收纳                                     ○
       ├─ lume-clock/              时间组件：十种表盘，每种一份位置和材质                ✓
-      ├─ lume-calendar-widget/    日历：三种月历、四种方块、选月面板、日期提示          ✓
+      ├─ lume-calendar-widget/    日历：三种月历、待办看板、四种方块、选月面板、日期提示  ✓
       ├─ lume-almanac/            黄历：农历、干支、宜忌，宜忌太长可横向滚动              ✓
       ├─ lume-today-todo/         今日待办：今天的事项（含重复），圆圈直接勾掉            ✓
       ├─ lume-todo-editor/        待办编辑面板：添加和编辑任务，日期时间选择卡片          ✓
@@ -104,7 +104,7 @@ lume-shell.exe        主进程，所有组件都在这里
 | `lume-taskbar` | `core/taskbar/`、`platform/windows/taskbar/` |
 | `lume-desktop` | `core/desktop_icons/`、`core/organizer/` 及对应 platform 目录 |
 | `lume-clock` | `core/clock/`、`platform/windows/clock/`、`apps/shell/clock_session.h` |
-| `lume-calendar-widget` | `core/calendar/calendar_{settings,model,preferences_codec,controller}.*`、`platform/windows/calendar/`（待办部分除外） |
+| `lume-calendar-widget` | `core/calendar/calendar_{settings,model,preferences_codec,controller}.*`、`platform/windows/calendar/`（待办看板在 `board.rs`；编辑面板见 `lume-todo-editor`） |
 | `lume-almanac` | `platform/windows/almanac/`、`apps/shell/almanac_session.cpp`（数据在 `lume-calendar::almanac`，来自 `core/almanac/`） |
 | `lume-today-todo` | `platform/windows/today_todo/`、`apps/shell/today_todo_session.cpp` |
 | `lume-todo-editor` | `platform/windows/calendar/todo_sheet_window.*`、`calendar_todo_picker.*`、`core/todo/todo_sheet.*`（表单规则在 `lume-todo::sheet`） |

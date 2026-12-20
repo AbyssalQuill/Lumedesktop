@@ -70,11 +70,12 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
       timer (`lume-countdown`, `lume-pomodoro`, D58).
     - ✓ (compiles, not yet run) The calendar widget
       (`lume-calendar-widget`, D59): spacious, split and island months,
-      the four squares, the month picker and the day tooltip. The to-do
-      board (样式三) draws as split until the to-do module.
+      the four squares, the month picker and the day tooltip.
     - ✓ (compiles, not yet run) The almanac widget (`lume-almanac`, D60).
     - ✓ (compiles, not yet run) To-do (D61): the shared list
       (`lume-todo`), the today to-do widget (`lume-today-todo`) and the
       task editor (`lume-todo-editor`).
-    - Next: the calendar's to-do board (样式三) and agenda, notes,
+    - ✓ (compiles, not yet run) The calendar's to-do board (样式三) and
+      items in its day cells (D62).
+    - Next: notes,
       weather, performance, then desktop icons and the organizer.

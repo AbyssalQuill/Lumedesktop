@@ -2,15 +2,17 @@
 
 use lume_calendar::{Date, lunar};
 use lume_geometry::{Rect, Size};
+use lume_platform::time::with_clock;
 use lume_platform::{Host, LocalTime};
 use lume_scene::{Align, Color, Scene};
 use lume_widget::WidgetMaterial;
 
+use crate::board::{self, Scrolls, Todos};
 use crate::layout::{Hit, Layout};
 use crate::model::Model;
 use crate::paint::{BOLD, MEDIUM, NORMAL, Paint, SEMI};
 use crate::prefs::{Look, Prefs};
-use crate::theme::Theme;
+use crate::theme::{BoardView, Theme};
 
 pub const DAYS: [&str; 7] = ["日", "一", "二", "三", "四", "五", "六"];
 const MONTHS: [&str; 12] = [
@@ -48,6 +50,8 @@ pub struct View {
     /// The month picker, when open, in the calendar's coordinates: what it
     /// covers is left out, since its glass would show it blurred.
     pub picker: Option<Rect>,
+    /// Where the to-do board's lists and hours are scrolled to.
+    pub board: Scrolls,
 }
 
 impl View {
@@ -65,8 +69,9 @@ pub fn draw(
     size: Size,
     view: &View,
     now: &LocalTime,
+    todos: Option<&Todos>,
 ) -> Layout {
-    let theme = prefs.theme.drawn();
+    let theme = prefs.theme;
     let look = *prefs.look();
     let mut p = Paint { scene, host };
     let rows = model.rows();
@@ -100,10 +105,40 @@ pub fn draw(
         island(&mut p, &mut l, model, &look, view);
         return l;
     }
-    let split = theme == Theme::Split;
+    let split = theme != Theme::Spacious;
     let anchor = model.anchor();
     let (month, year) = (format!("{}月", anchor.month), format!("{}年", anchor.year));
-    let label = format!("{year}{month}");
+    let label = if theme == Theme::Todo && prefs.board_view == BoardView::Week {
+        board::week_label(model.selected())
+    } else {
+        format!("{year}{month}")
+    };
+    if theme == Theme::Todo {
+        let title_width = p.measure(&label, 15.0, SEMI);
+        l = Layout::board(prefs.board_view, size.width, size.height, title_width, rows);
+        header(
+            &mut p,
+            &l,
+            model,
+            &look,
+            view,
+            true,
+            (&month, &year, &label),
+        );
+        with_clock(host, |clock| {
+            board::draw(
+                &mut p,
+                &mut l,
+                model,
+                &look,
+                prefs.board_view,
+                todos,
+                &view.board,
+                clock,
+            );
+        });
+        return l;
+    }
     let month_width = p.measure(&month, l.month_font, SEMI);
     let year_width = p.measure(&year, l.year_font, SEMI);
     let title_width = if split {
@@ -120,11 +155,58 @@ pub fn draw(
         view,
         split,
         (&month, &year, &label),
+        todos,
     );
     l
 }
 
 fn month_theme(
+    p: &mut Paint,
+    l: &Layout,
+    model: &Model,
+    look: &Look,
+    view: &View,
+    split: bool,
+    titles: (&str, &str, &str),
+    todos: Option<&Todos>,
+) {
+    header(p, l, model, look, view, split, titles);
+    let starts = usize::from(!split);
+    for i in 0..7 {
+        let w = l.weekdays.width() / 7.0;
+        let r = rect(
+            l.weekdays.x() + i as f32 * w,
+            l.weekdays.y(),
+            w,
+            l.weekdays.height(),
+        );
+        if !view.covered(r) {
+            let day = DAYS[(i + starts) % 7];
+            p.text(
+                day,
+                r,
+                l.weekday_font,
+                look.text.color(0.64),
+                MEDIUM,
+                Align::Center,
+            );
+        }
+    }
+    let width = p.scene.size.width;
+    for (i, cell) in model.grid().iter().enumerate() {
+        let r = l.cells[i];
+        if r.width() <= 0.0 || view.covered(r) || (split && !cell.current_month) {
+            continue;
+        }
+        day_cell(p, l, look, model, i, r, split, todos, width);
+    }
+    if split {
+        summary(p, l, model, look, view);
+    }
+}
+
+/// ‹ title ›, shared by the month themes and the board.
+fn header(
     p: &mut Paint,
     l: &Layout,
     model: &Model,
@@ -194,44 +276,26 @@ fn month_theme(
             );
         }
     }
-    let starts = usize::from(!split);
-    for i in 0..7 {
-        let w = l.weekdays.width() / 7.0;
-        let r = rect(
-            l.weekdays.x() + i as f32 * w,
-            l.weekdays.y(),
-            w,
-            l.weekdays.height(),
-        );
-        if !view.covered(r) {
-            let day = DAYS[(i + starts) % 7];
-            p.text(
-                day,
-                r,
-                l.weekday_font,
-                look.text.color(0.64),
-                MEDIUM,
-                Align::Center,
-            );
-        }
-    }
-    for (i, cell) in model.grid().iter().enumerate() {
-        let r = l.cells[i];
-        if r.width() <= 0.0 || view.covered(r) || (split && !cell.current_month) {
-            continue;
-        }
-        day_cell(p, l, look, model, i, r, split);
-    }
-    if split {
-        summary(p, l, model, look, view);
-    }
 }
 
-fn day_cell(p: &mut Paint, l: &Layout, look: &Look, model: &Model, i: usize, r: Rect, split: bool) {
+#[allow(clippy::too_many_arguments)]
+fn day_cell(
+    p: &mut Paint,
+    l: &Layout,
+    look: &Look,
+    model: &Model,
+    i: usize,
+    r: Rect,
+    split: bool,
+    todos: Option<&Todos>,
+    width: f32,
+) {
     let cell = model.grid()[i];
     let info = lunar::lookup(cell.date);
     let highlight = look.highlight.color(1.0);
     let captioned = l.lunar_height >= 6.0;
+    let rows = todos.map_or(&[][..], |t| t.days.day(cell.date));
+    let has_todos = captioned && !rows.is_empty();
     let wd = weekday(cell.date);
     let weekend = wd == 0 || wd == 6;
     let fade = if cell.current_month { 1.0 } else { 0.38 };
@@ -242,7 +306,11 @@ fn day_cell(p: &mut Paint, l: &Layout, look: &Look, model: &Model, i: usize, r: 
     let cx = r.x() + r.width() / 2.0;
     // Spacious frames the number with its caption; split rings the number.
     let mut hi = l.highlight(i);
-    if split {
+    if has_todos {
+        // A day with items marks its top strip.
+        let strip = r.width().min(52.0);
+        hi = rect(cx - strip / 2.0, r.y(), strip, r.height().min(30.0));
+    } else if split {
         let side = hi.width();
         hi = rect(
             cx - side / 2.0,
@@ -251,7 +319,9 @@ fn day_cell(p: &mut Paint, l: &Layout, look: &Look, model: &Model, i: usize, r: 
             side,
         );
     }
-    let corner = if split {
+    let corner = if has_todos {
+        8.0
+    } else if split {
         hi.width() / 2.0
     } else {
         hi.width() * 0.16
@@ -278,14 +348,16 @@ fn day_cell(p: &mut Paint, l: &Layout, look: &Look, model: &Model, i: usize, r: 
     let festival = !info.festivals.is_empty() || !info.solar_term.is_empty();
     let number = rect(r.x(), top, r.width(), l.number_diameter);
     let weight = if split { 560 } else { SEMI };
-    p.text(
-        &cell.date.day.to_string(),
-        number,
-        l.day_font,
-        look.text.color(opacity),
-        weight,
-        Align::Center,
-    );
+    if !has_todos {
+        p.text(
+            &cell.date.day.to_string(),
+            number,
+            l.day_font,
+            look.text.color(opacity),
+            weight,
+            Align::Center,
+        );
+    }
     let caption_color = if cell.today && !split {
         look.text.color(0.92)
     } else {
@@ -297,12 +369,26 @@ fn day_cell(p: &mut Paint, l: &Layout, look: &Look, model: &Model, i: usize, r: 
         r.width() - 4.0,
         l.lunar_height,
     );
-    if !captioned {
-        // A strip's row holds the number alone: a festival keeps a dot.
-        if festival {
+    if let Some(t) = todos.filter(|_| has_todos) {
+        let (_, size) = board::cell_items(p, r, rows, t, look, l.days.height(), width);
+        let at = rect(r.x(), r.y() + 1.0, r.width(), 1.3 * size);
+        p.text(
+            &cell.date.day.to_string(),
+            at,
+            size,
+            look.text.color(opacity),
+            SEMI,
+            Align::Center,
+        );
+    } else if !captioned {
+        // A strip's row holds the number alone: a festival or a day with
+        // items keeps a dot.
+        if festival || !rows.is_empty() {
             let dot = 2.5;
             let fill = if cell.today {
                 Color::WHITE
+            } else if !rows.is_empty() {
+                look.highlight.color(1.0)
             } else {
                 caption_color
             };
@@ -356,7 +442,11 @@ fn day_cell(p: &mut Paint, l: &Layout, look: &Look, model: &Model, i: usize, r: 
         if l.badge < 12.0 {
             x = (r.right() - size).min(cx + l.number_diameter / 2.0 - size * 0.25);
         }
-        let badge = rect(x, r.y().max(top - size * 0.25), size, size);
+        let badge = if has_todos {
+            rect(r.right() - size - 1.0, r.y(), size, size)
+        } else {
+            rect(x, r.y().max(top - size * 0.25), size, size)
+        };
         p.ellipse(badge, tint);
         if l.badge >= 12.0 {
             let mark = if holiday.work { "班" } else { "休" };
@@ -951,5 +1041,5 @@ pub fn describe(date: Date) -> String {
 /// Whether the tooltip may show for a cell: a real day the theme shows.
 pub fn tooltip_cell(theme: Theme, model: &Model, index: usize) -> bool {
     let cell = model.grid()[index];
-    cell.selectable && (theme.drawn() == Theme::Spacious || cell.current_month)
+    cell.selectable && (theme == Theme::Spacious || cell.current_month)
 }

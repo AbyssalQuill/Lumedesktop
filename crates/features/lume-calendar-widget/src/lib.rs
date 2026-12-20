@@ -5,9 +5,11 @@
 //! - [`model`]: the month shown and the day chosen.
 //! - [`layout`]: where everything goes, at every size.
 //! - [`draw`]: the themes as scenes, and the day tooltip's text.
+//! - [`board`]: the to-do board (样式三) and the items in day cells.
 //! - [`picker`]: the month picker.
 //! - [`calendar`]: one calendar on the desktop.
 
+pub mod board;
 pub mod calendar;
 pub mod draw;
 pub mod layout;
