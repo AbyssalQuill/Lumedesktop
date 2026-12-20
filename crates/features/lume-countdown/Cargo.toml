@@ -1,0 +1,19 @@
+[package]
+name = "lume-countdown"
+description = "The countdown widget (倒数日): holidays that come round by themselves, or a date of your own counted down to or up from."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lume-calendar.workspace = true
+lume-geometry.workspace = true
+lume-platform.workspace = true
+lume-scene.workspace = true
+lume-widget.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

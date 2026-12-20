@@ -273,6 +273,14 @@ impl Host for WinHost {
         crate::set_cursor(surface, cursor, input);
     }
 
+    fn chime(&mut self) {
+        let _ = unsafe {
+            windows::Win32::System::Diagnostics::Debug::MessageBeep(
+                windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION,
+            )
+        };
+    }
+
     fn local_time(&self) -> lume_platform::LocalTime {
         crate::clockwall::now()
     }

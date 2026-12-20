@@ -81,6 +81,16 @@ pub fn tail(locked: bool) -> Vec<MenuItem> {
     ]
 }
 
+/// A panel widget's ending: no separator before 关闭组件 (`ShowPanel`).
+pub fn panel_tail(locked: bool) -> Vec<MenuItem> {
+    vec![
+        MenuItem::Separator,
+        action(SETTINGS, "打开设置", false),
+        action(LOCK, "锁定位置", locked),
+        action(CLOSE, "关闭组件", false),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

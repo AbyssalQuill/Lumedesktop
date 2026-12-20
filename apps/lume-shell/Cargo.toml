@@ -15,6 +15,7 @@ path = "src/main.rs"
 lume-clock.workspace = true
 lume-config.workspace = true
 lume-control-center.workspace = true
+lume-countdown.workspace = true
 lume-dock.workspace = true
 lume-geometry.workspace = true
 lume-island.workspace = true
@@ -24,6 +25,7 @@ lume-taskbar.workspace = true
 lume-wallpaper.workspace = true
 lume-widget.workspace = true
 lume-platform.workspace = true
+lume-pomodoro.workspace = true
 serde.workspace = true
 
 [target.'cfg(windows)'.dependencies]

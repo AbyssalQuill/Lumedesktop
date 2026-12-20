@@ -22,7 +22,8 @@ lumedesktop/
    │  ├─ lume-geometry/           点、矩形、DPI 换算                                 ✓
    │  ├─ lume-motion/             弹簧（闭式解）、贝塞尔曲线、补间，参数照原版         ✓
    │  ├─ lume-config/             设置读写、原子保存、兼容原版设置文件                  ✓
-   │  └─ lume-shelf/              Dock 和启动台共用的排列：添加、隐藏、顺序、收纳、搜索  ✓
+   │  ├─ lume-shelf/              Dock 和启动台共用的排列：添加、隐藏、顺序、收纳、搜索  ✓
+   │  └─ lume-calendar/           公历换算、月历网格；1900–2100 农历、节日、节气、调休    ✓
    ├─ render/
    │  ├─ lume-scene/              绘制指令表（与平台无关），可导出 SVG                 ✓
    │  ├─ lume-material/           液态玻璃 / 磨砂着色器与常量、亚克力、壁纸摆放        ✓
@@ -33,7 +34,7 @@ lumedesktop/
    │  └─ lume-webview/            WebView2 页面宿主和 JS 桥                           ○
    ├─ kit/                        组件共用的部件（依赖平台接口，不含 unsafe）
    │  ├─ lume-field/              单行输入框的编辑：光标、选区、输入法、剪贴板、撤销   ✓
-   │  └─ lume-widget/             小组件共用：位置换算、拖动吸附、缩放、参考线、菜单、副本 ✓
+   │  └─ lume-widget/             小组件共用：位置换算、拖动吸附、缩放、参考线、菜单、副本、面板 ✓
    └─ features/                   组件层：一个组件一个 crate，互相不直接依赖
       ├─ lume-dock/               Dock（核心、窗口预览、唤出、多屏、材质已完成）       ✱
       ├─ lume-launchpad/          启动台：搜索、分页、收纳、Dock 弹层、拖出              ✓
@@ -43,7 +44,9 @@ lumedesktop/
       ├─ lume-taskbar/            任务栏：自动隐藏、完全隐藏、Win10 透明，崩溃可恢复    ✓
       ├─ lume-desktop/            桌面图标、收纳                                     ○
       ├─ lume-clock/              时间组件：十种表盘，每种一份位置和材质                ✓
-      ├─ lume-widgets/            日历、黄历、倒计时、天气、番茄钟、待办、便签等        ○
+      ├─ lume-countdown/          倒数日：节日自动找下一个，自定义日期倒数或正数        ✓
+      ├─ lume-pomodoro/           番茄钟：专注、短休息、长休息，两种样式                ✓
+      ├─ lume-widgets/            日历、黄历、天气、待办、便签、性能等                  ○
       └─ lume-radial/             径向菜单                                           ○
 ```
 
@@ -55,7 +58,7 @@ lumedesktop/
 ```
  进程层   lume-shell
             │ 组装、转发组件之间的请求
- 组件层   dock  launchpad  island  control-center  wallpaper  taskbar  clock  desktop  widgets  radial
+ 组件层   dock  launchpad  island  control-center  wallpaper  taskbar  clock  countdown  pomodoro  desktop  widgets  radial
             │
  部件层   lume-field（输入框）   lume-widget（小组件框架）
             │ 只用下面的接口，不认识 Windows
@@ -63,7 +66,7 @@ lumedesktop/
             │
  平台层   lume-platform（接口）◀── 实现 ── lume-platform-windows · lume-webview
             │                          （把 scene 真正画到屏幕上）
- 地基层   lume-geometry   lume-motion   lume-config   lume-shelf
+ 地基层   lume-geometry   lume-motion   lume-config   lume-shelf   lume-calendar
 ```
 
 规则：
@@ -96,7 +99,10 @@ lume-shell.exe        主进程，所有组件都在这里
 | `lume-taskbar` | `core/taskbar/`、`platform/windows/taskbar/` |
 | `lume-desktop` | `core/desktop_icons/`、`core/organizer/` 及对应 platform 目录 |
 | `lume-clock` | `core/clock/`、`platform/windows/clock/`、`apps/shell/clock_session.h` |
-| `lume-widget` | `platform/windows/widget_ui/`、`core/widget/snap_geometry.h`、`apps/shell/widget_instances.h` |
+| `lume-countdown` | `core/countdown/`、`platform/windows/countdown/`、`apps/shell/countdown_session.cpp` |
+| `lume-pomodoro` | `core/pomodoro/`、`platform/windows/pomodoro/`、`apps/shell/pomodoro_session.cpp` |
+| `lume-calendar` | `core/calendar/calendar_date.*`、`core/calendar/lunar_*` |
+| `lume-widget` | `platform/windows/widget_ui/`、`core/widget/snap_geometry.h`、`apps/shell/widget_instances.h`、`apps/shell/widget_shell.h` |
 | `lume-widgets` | `core/{calendar,almanac,countdown,weather,pomodoro,todo,notes,...}` |
 | `lume-material` | `platform/windows/material/` |
 | `lume-motion::genie` + `lume-platform-windows/src/genie.rs` | `platform/windows/minimize_animation/`（不再注入） |

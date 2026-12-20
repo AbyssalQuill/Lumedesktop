@@ -8,7 +8,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+lume-calendar.workspace = true
 lume-clock.workspace = true
+lume-countdown.workspace = true
+lume-pomodoro.workspace = true
 lume-control-center.workspace = true
 lume-dock.workspace = true
 lume-icons.workspace = true

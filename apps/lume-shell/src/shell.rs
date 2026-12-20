@@ -722,10 +722,23 @@ mod tests {
         let mut host = HeadlessHost::new();
         let mut shell = Shell::new(&dir, "lume.exe".into());
         shell.start(&mut host);
-        assert_eq!(shell.docks[0].widget_marks(), [("时间".to_owned(), false)]);
+        let marks = |shell: &Shell| -> Vec<bool> {
+            shell.docks[0]
+                .widget_marks()
+                .iter()
+                .map(|(_, on)| *on)
+                .collect()
+        };
+        let labels: Vec<String> = shell.docks[0]
+            .widget_marks()
+            .iter()
+            .map(|(l, _)| l.clone())
+            .collect();
+        assert_eq!(labels, ["时间", "倒数日", "番茄钟"]);
+        assert_eq!(marks(&shell), [false, false, false]);
         shell.handle(&mut host, 0, vec![DockRequest::ToggleWidget(0)]);
-        assert_eq!(shell.docks[0].widget_marks(), [("时间".to_owned(), true)]);
-        let first = shell.widgets.clocks()[0].surface().unwrap();
+        assert_eq!(marks(&shell), [true, false, false]);
+        let first = *host.surfaces.keys().last().unwrap();
         // 新建时间 in the widget's own menu: a copy in slot 1, on.
         shell.event(
             &mut host,
@@ -734,18 +747,18 @@ mod tests {
                 item: Some(lume_widget::menu::CREATE),
             },
         );
-        assert_eq!(shell.widgets.clocks().len(), 2);
+        assert_eq!(shell.widgets.count(0), 2);
         assert!(dir.join("ui-preferences.json.instance-1.json").is_file());
         // The kind's switch pauses the copy and brings it back.
         shell.handle(&mut host, 0, vec![DockRequest::ToggleWidget(0)]);
-        assert_eq!(shell.widgets.clocks().len(), 1);
+        assert_eq!(shell.widgets.count(0), 1);
         assert!(!host.surfaces.contains_key(&first));
         assert_eq!(
             std::fs::read_to_string(dir.join("ui-preferences.json.paused")).unwrap(),
             "1\n"
         );
         shell.handle(&mut host, 0, vec![DockRequest::ToggleWidget(0)]);
-        assert_eq!(shell.widgets.clocks().len(), 2);
+        assert_eq!(shell.widgets.count(0), 2);
         assert!(!dir.join("ui-preferences.json.paused").exists());
         // 关闭组件 on the copy closes just that one; on the first, the kind
         // shows as off in the dock.
@@ -756,7 +769,7 @@ mod tests {
                 item: Some(lume_widget::menu::CLOSE),
             },
         );
-        assert_eq!(shell.widgets.clocks().len(), 1);
+        assert_eq!(shell.widgets.count(0), 1);
         shell.event(
             &mut host,
             &Event::Menu {
@@ -764,12 +777,28 @@ mod tests {
                 item: Some(lume_widget::menu::CLOSE),
             },
         );
-        assert_eq!(shell.docks[0].widget_marks(), [("时间".to_owned(), false)]);
-        // A restart brings back only what is on: nothing.
+        assert_eq!(marks(&shell), [false, false, false]);
+        // The other kinds switch the same way, and come back after a restart.
+        shell.handle(
+            &mut host,
+            0,
+            vec![DockRequest::ToggleWidget(1), DockRequest::ToggleWidget(2)],
+        );
+        assert_eq!(marks(&shell), [false, true, true]);
+        assert!(dir.join("pomodoro-preferences.json").is_file());
+        let surfaces = host.surfaces.len();
         let mut again = Shell::new(&dir, "lume.exe".into());
-        again.start(&mut host);
-        assert_eq!(again.widgets.clocks().len(), 1);
-        assert!(again.widgets.clocks()[0].surface().is_none());
+        let mut fresh = HeadlessHost::new();
+        again.start(&mut fresh);
+        assert_eq!(
+            again.docks[0]
+                .widget_marks()
+                .iter()
+                .map(|(_, on)| *on)
+                .collect::<Vec<_>>(),
+            [false, true, true]
+        );
+        assert!(surfaces > 2);
     }
 
     #[test]

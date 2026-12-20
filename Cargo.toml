@@ -19,6 +19,7 @@ lume-icons = { path = "crates/assets/lume-icons" }
 lume-material = { path = "crates/render/lume-material" }
 lume-config = { path = "crates/foundation/lume-config" }
 lume-shelf = { path = "crates/foundation/lume-shelf" }
+lume-calendar = { path = "crates/foundation/lume-calendar" }
 lume-launchpad = { path = "crates/features/lume-launchpad" }
 lume-control-center = { path = "crates/features/lume-control-center" }
 lume-field = { path = "crates/kit/lume-field" }
@@ -28,6 +29,8 @@ lume-island = { path = "crates/features/lume-island" }
 lume-wallpaper = { path = "crates/features/lume-wallpaper" }
 lume-taskbar = { path = "crates/features/lume-taskbar" }
 lume-clock = { path = "crates/features/lume-clock" }
+lume-countdown = { path = "crates/features/lume-countdown" }
+lume-pomodoro = { path = "crates/features/lume-pomodoro" }
 lume-platform-windows = { path = "crates/platform/lume-platform-windows" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -5,7 +5,9 @@
 use std::path::{Path, PathBuf};
 
 use lume_clock::Clock;
+use lume_countdown::CountdownWidget;
 use lume_platform::{Event, Host};
+use lume_pomodoro::PomodoroWidget;
 use lume_widget::{Board, Instance, Request, instances};
 
 /// One kind: the first widget at the kind's file, the copies added with
@@ -135,50 +137,125 @@ impl<W: Instance> Kind<W> {
     }
 }
 
+/// A kind of widget, whatever its type, as the shell drives it.
+trait Kinds: std::fmt::Debug {
+    fn label(&self) -> &'static str;
+    fn start(&mut self, host: &mut dyn Host, board: &mut Board);
+    fn is_on(&self) -> bool;
+    fn toggle(&mut self, host: &mut dyn Host, board: &mut Board);
+    fn event(&mut self, host: &mut dyn Host, board: &mut Board, event: &Event);
+    fn redraw(&mut self, host: &mut dyn Host, board: &Board, keys: &[u32]);
+    #[cfg(test)]
+    fn count(&self) -> usize;
+}
+
+impl<W: Instance> Kinds for Kind<W> {
+    fn label(&self) -> &'static str {
+        self.label
+    }
+
+    fn start(&mut self, host: &mut dyn Host, board: &mut Board) {
+        Kind::start(self, host, board);
+    }
+
+    fn is_on(&self) -> bool {
+        Kind::is_on(self)
+    }
+
+    fn toggle(&mut self, host: &mut dyn Host, board: &mut Board) {
+        Kind::toggle(self, host, board);
+    }
+
+    fn event(&mut self, host: &mut dyn Host, board: &mut Board, event: &Event) {
+        Kind::event(self, host, board, event);
+    }
+
+    fn redraw(&mut self, host: &mut dyn Host, board: &Board, keys: &[u32]) {
+        Kind::redraw(self, host, board, keys);
+    }
+
+    #[cfg(test)]
+    fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+
+/// Every kind, in the dock menu's order; the board they snap on.
 #[derive(Debug)]
 pub struct Widgets {
     board: Board,
-    clocks: Kind<Clock>,
+    kinds: Vec<Box<dyn Kinds>>,
 }
 
 impl Widgets {
     pub fn new(data_dir: &Path) -> Self {
+        let kinds: Vec<Box<dyn Kinds>> = vec![
+            Box::new(Kind::<Clock>::new(
+                "时间",
+                data_dir.join("ui-preferences.json"),
+                0x100,
+            )),
+            Box::new(Kind::<CountdownWidget>::new(
+                "倒数日",
+                data_dir.join("countdown-preferences.json"),
+                0x200,
+            )),
+            Box::new(Kind::<PomodoroWidget>::new(
+                "番茄钟",
+                data_dir.join("pomodoro-preferences.json"),
+                0x300,
+            )),
+        ];
         Self {
             board: Board::default(),
-            clocks: Kind::new("时间", data_dir.join("ui-preferences.json"), 0x100),
+            kinds,
         }
     }
 
     pub fn start(&mut self, host: &mut dyn Host) {
-        self.clocks.start(host, &mut self.board);
+        for kind in &mut self.kinds {
+            kind.start(host, &mut self.board);
+        }
     }
 
     /// The dock menu's entries: each kind and whether it is on.
     pub fn marks(&self) -> Vec<(String, bool)> {
-        vec![(self.clocks.label.to_owned(), self.clocks.is_on())]
+        self.kinds
+            .iter()
+            .map(|k| (k.label().to_owned(), k.is_on()))
+            .collect()
     }
 
     /// The dock menu's switch for kind `index`.
     pub fn toggle(&mut self, host: &mut dyn Host, index: usize) {
-        if index == 0 {
-            self.clocks.toggle(host, &mut self.board);
+        if let Some(kind) = self.kinds.get_mut(index) {
+            kind.toggle(host, &mut self.board);
         }
     }
 
     /// Returns `true` when a kind went on or off (a widget's own 关闭组件),
     /// so the dock's check marks need updating.
     pub fn event(&mut self, host: &mut dyn Host, event: &Event) -> bool {
-        let before = self.clocks.is_on();
-        self.clocks.event(host, &mut self.board, event);
+        let before: Vec<bool> = self.kinds.iter().map(|k| k.is_on()).collect();
+        for kind in &mut self.kinds {
+            kind.event(host, &mut self.board, event);
+        }
         let dirty = self.board.take_dirty();
         if !dirty.is_empty() {
-            self.clocks.redraw(host, &self.board, &dirty);
+            for kind in &mut self.kinds {
+                kind.redraw(host, &self.board, &dirty);
+            }
         }
-        before != self.clocks.is_on()
+        self.kinds
+            .iter()
+            .zip(before)
+            .any(|(k, was)| k.is_on() != was)
     }
 
+    /// How many widgets of kind `index` are on the desktop or switched off
+    /// in place (the first stays).
     #[cfg(test)]
-    pub fn clocks(&self) -> Vec<&Clock> {
-        self.clocks.items.iter().map(|(_, c)| c).collect()
+    pub fn count(&self, index: usize) -> usize {
+        self.kinds[index].count()
     }
 }

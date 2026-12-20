@@ -92,6 +92,54 @@ pub fn centered(monitors: &[Monitor], rect: Rect, vertical: bool) -> Rect {
     Rect::new(x, y, rect.width(), rect.height())
 }
 
+fn overlaps(a: Rect, b: Rect, gap: f32) -> bool {
+    a.x() < b.right() + gap
+        && b.x() < a.right() + gap
+        && a.y() < b.bottom() + gap
+        && b.y() < a.bottom() + gap
+}
+
+/// Where a widget shown for the first time goes (`core/window/screen_fit.cpp`):
+/// the top-right of the work area, 32 DIP in, clear of the other widgets by
+/// 16 DIP; columns step left past each widget, rows down below each.
+pub fn free_slot(work: Rect, size: lume_geometry::Size, occupied: &[Rect]) -> Rect {
+    const MARGIN: f32 = 32.0;
+    const GAP: f32 = 16.0;
+    let (w, h) = (size.width, size.height);
+    let (right, bottom, top) = (
+        work.right() - MARGIN,
+        work.bottom() - MARGIN,
+        work.y() + MARGIN,
+    );
+    let mut columns: Vec<f32> = std::iter::once(right - w)
+        .chain(occupied.iter().map(|r| r.x() - GAP - w))
+        .collect();
+    columns.sort_by(|a, b| b.total_cmp(a));
+    let mut rows: Vec<f32> = std::iter::once(top)
+        .chain(occupied.iter().map(|r| r.bottom() + GAP))
+        .collect();
+    rows.sort_by(f32::total_cmp);
+    for &x in &columns {
+        if x < work.x() + MARGIN || x + w > right {
+            continue;
+        }
+        for &y in &rows {
+            if y < top || y + h > bottom {
+                continue;
+            }
+            let candidate = Rect::new(x, y, w, h);
+            if !occupied.iter().any(|r| overlaps(candidate, *r, GAP - 1.0)) {
+                return candidate;
+            }
+        }
+    }
+    // Crowded: step diagonally in from the corner, kept on the work area.
+    let step = GAP * 2.0 * occupied.len() as f32;
+    let x = (right - w - step).clamp(work.x(), (work.right() - w).max(work.x()));
+    let y = (top + step).clamp(work.y(), (work.bottom() - h).max(work.y()));
+    Rect::new(x, y, w, h)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,6 +184,19 @@ mod tests {
         assert_eq!(back, Rect::new(1248.0, 648.0, 200.0, 100.0));
         // 20 px showing is not enough to grab.
         assert_ne!(reachable(&screens, fine), fine);
+    }
+
+    #[test]
+    fn first_places_avoid_other_widgets() {
+        let work = Rect::new(0.0, 0.0, 1920.0, 1040.0);
+        let size = lume_geometry::Size::new(400.0, 190.0);
+        let first = free_slot(work, size, &[]);
+        assert_eq!(first, Rect::new(1488.0, 32.0, 400.0, 190.0));
+        // Below the first one.
+        assert_eq!(
+            free_slot(work, size, &[first]),
+            Rect::new(1488.0, 238.0, 400.0, 190.0)
+        );
     }
 
     #[test]

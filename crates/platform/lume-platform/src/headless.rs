@@ -330,6 +330,8 @@ pub struct HeadlessHost {
     pub clock: f64,
     /// What [`Host::local_time`] answers.
     pub wall: crate::LocalTime,
+    /// How many times [`Host::chime`] sounded.
+    pub chimes: usize,
     /// The last cursor each surface asked for.
     pub cursors: BTreeMap<SurfaceId, crate::Cursor>,
     pub quit: bool,
@@ -384,6 +386,7 @@ impl HeadlessHost {
             taskbar: HeadlessTaskbar::default(),
             clock: 0.0,
             wall: crate::LocalTime::default(),
+            chimes: 0,
             cursors: BTreeMap::new(),
             quit: false,
             frame_requested: false,
@@ -620,6 +623,10 @@ impl Host for HeadlessHost {
 
     fn local_time(&self) -> crate::LocalTime {
         self.wall
+    }
+
+    fn chime(&mut self) {
+        self.chimes += 1;
     }
 
     fn zone_city(&self) -> Option<String> {

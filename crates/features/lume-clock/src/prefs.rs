@@ -88,7 +88,8 @@ impl Appearance {
             custom_color: flag("customColor", base.custom_color)?,
             locked: flag("locked", base.locked)?,
             // Files from before materials keep the default.
-            material: WidgetMaterial::from_code(int("material", base.material.code())?)?,
+            material: WidgetMaterial::from_code(int("material", base.material.code())?)
+                .filter(|m| *m != WidgetMaterial::Solid)?,
             legacy_size: flag("legacySize", base.legacy_size)?,
             width: int("width", base.width)?,
             height: int("height", base.height)?,

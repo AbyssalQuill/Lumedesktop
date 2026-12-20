@@ -31,6 +31,7 @@ fn main() {
     control_center(&out);
     island(&out);
     clocks(&out.join("clock-faces"));
+    panels(&out.join("panel-widgets"));
     for (name, luminance, wallpaper) in [
         ("dark", 0.2, Color::rgb(0x2b, 0x3a, 0x4a)),
         ("light", 0.9, Color::rgb(0xe9, 0xed, 0xf2)),
@@ -525,6 +526,78 @@ fn clocks(base: &Path) {
             x + 14.0,
             y + cell_h - 12.0,
         );
+    }
+    svg.push_str("</svg>");
+    raster(base, &svg);
+}
+
+/// The countdown's three styles and the tomato timer's two, on liquid glass.
+fn panels(base: &Path) {
+    use lume_scene::Scene;
+    use lume_widget::look::{WidgetMaterial, backdrop, panel_radius};
+    use std::fmt::Write as _;
+    let mut host = HeadlessHost::new();
+    host.wall = lume_platform::LocalTime {
+        year: 2026,
+        month: 12,
+        day: 20,
+        hour: 21,
+        minute: 7,
+        second: 30,
+        millis: 0,
+    };
+    let reading = lume_countdown::event::read(
+        &lume_countdown::event::Event::default(),
+        lume_calendar::Date::new(2026, 12, 20),
+    );
+    let mut timer = lume_pomodoro::timer::Timer::new(lume_pomodoro::timer::Settings::default());
+    timer.start(0);
+    timer.advance(7 * 60_000 + 30_000);
+    let running = timer.state();
+    let mut cells: Vec<Scene> = Vec::new();
+    let panel = |size: lume_geometry::Size, draw: &dyn Fn(&mut Scene)| {
+        let mut scene = Scene::new(size);
+        backdrop(&mut scene, size, WidgetMaterial::Liquid, panel_radius(size));
+        draw(&mut scene);
+        scene
+    };
+    let strip = lume_geometry::Size::new(400.0, 190.0);
+    let square = lume_geometry::Size::square(190.0);
+    for style in 1..=3u8 {
+        let size = if style == 1 { strip } else { square };
+        let look = lume_countdown::countdown::Look {
+            style,
+            ..Default::default()
+        };
+        let scene = panel(size, &|s| {
+            lume_countdown::countdown::draw(&host, s, size, &reading, &look);
+        });
+        cells.push(scene);
+    }
+    for style in 1..=2u8 {
+        let size = if style == 1 { strip } else { square };
+        let look = lume_pomodoro::pomodoro::Look {
+            style,
+            ..Default::default()
+        };
+        let scene = panel(size, &|s| {
+            lume_pomodoro::pomodoro::draw(&host, s, size, &running, &look, None, None);
+        });
+        cells.push(scene);
+    }
+    let mut svg = String::from(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="460" viewBox="0 0 1100 460"><rect width="1100" height="460" fill="#33495e"/>"##,
+    );
+    let places = [
+        (20.0, 20.0),
+        (440.0, 20.0),
+        (650.0, 20.0),
+        (20.0, 250.0),
+        (440.0, 250.0),
+    ];
+    for (scene, (x, y)) in cells.iter().zip(places) {
+        let inner = lume_scene::svg::to_svg(scene, &lume_icons::inner, None);
+        let _ = write!(svg, r#"<g transform="translate({x},{y})">{inner}</g>"#);
     }
     svg.push_str("</svg>");
     raster(base, &svg);

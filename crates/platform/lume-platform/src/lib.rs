@@ -495,6 +495,8 @@ pub trait Host {
     fn text_ink(&self, text: &str, style: &lume_scene::TextStyle) -> lume_scene::TextInk;
     /// The pointer's shape over `surface` until it changes again.
     fn set_cursor(&mut self, surface: SurfaceId, cursor: Cursor);
+    /// The system's information sound (a timer ran out).
+    fn chime(&mut self);
     /// The wall-clock time in the user's time zone.
     fn local_time(&self) -> LocalTime;
     /// The first city the system names for its time zone ("北京"), if any.

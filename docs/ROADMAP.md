@@ -65,5 +65,8 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
     - ✓ (compiles, not yet run) The widget kit (`lume-widget`, D55) and the
       time widget (`lume-clock`, D56); Lume's own notification-area icon
       (D54).
-    - Next: calendar and almanac, countdown, pomodoro, to-do, notes,
-      weather, performance, then desktop icons and the organizer.
+    - ✓ (compiles, not yet run) Dates and the lunar calendar
+      (`lume-calendar`, D57); panel widgets, the countdown and the tomato
+      timer (`lume-countdown`, `lume-pomodoro`, D58).
+    - Next: the calendar and almanac widgets, to-do, notes, weather,
+      performance, then desktop icons and the organizer.

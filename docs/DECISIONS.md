@@ -475,3 +475,29 @@ The menu, 10 % strip steps, free card sizes (76–720), locking and the
 materials match the original; size, position and colour pickers wait for
 the settings page, where the original had moved them too. Until then the
 dock's 桌面组件 submenu switches the kind.
+
+**D57. Dates and the lunar calendar (`lume-calendar`).** Gregorian
+arithmetic is ported from `calendar_date.cpp` (the year search is a direct
+estimate instead of a binary search). The lunar calendar keeps the
+original's tables, values unchanged (lunar dates, festivals, solar terms
+and only the holiday schedules the source published, 1900–2100, from
+lunar-javascript 1.7.7, MIT): `tools/lunar-data.py` packs the generated
+C++ table into `data/lunar.bin` (184 KB), read in place with no parsing
+at start-up. Computing the calendar instead would be shorter, but the
+source's astronomical solar terms and festival rules would have to be
+matched day for day; the tables already are.
+
+**D58. Panel widgets; the countdown and the tomato timer.** The original's
+one-window widgets share `widget_shell.h`: the shared widget file
+(version 1: enabled, locked, material, placed, x, y, width, height,
+panelColor), a 400 × 190 strip or 190 square resized freely from 152 to
+720, a first place at the top-right of the work area clear of the other
+widgets, and the `ShowPanel` menu. `lume_widget::panel` is that, around a
+`Content` the widget implements (drawing, styles, its buttons, its tick).
+`lume-countdown` (倒数日: the next 元旦, 春节, 劳动节, 端午, 中秋, 国庆 or
+圣诞, or a date of your own counted down, yearly, or up as an anniversary;
+three styles) and `lume-pomodoro` (番茄钟: focus, short and long breaks,
+two styles with start/pause and reset buttons, the system's information
+sound when a phase ends, paused when hidden) keep their own files beside
+the panel's (`.event`, `.timer`) in the original's formats. Their editors
+(title and date, lengths, colours) wait for the settings page.

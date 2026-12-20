@@ -12,12 +12,15 @@
 //! - [`menu`]: the right-click items they have in common.
 //! - [`look`]: materials and corner radii.
 //! - [`instances`]: copies added with 新建 and their files.
+//! - [`panel`]: one-panel widgets (countdown, tomato timer) around a
+//!   [`panel::Content`].
 
 pub mod board;
 pub mod frame;
 pub mod instances;
 pub mod look;
 pub mod menu;
+pub mod panel;
 pub mod place;
 pub mod snap;
 
