@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use lume_almanac::AlmanacWidget;
 use lume_calendar_widget::Calendar;
 use lume_clock::Clock;
 use lume_countdown::CountdownWidget;
@@ -200,6 +201,11 @@ impl Widgets {
                 "日历",
                 data_dir.join("calendar-preferences.json"),
                 0x400,
+            )),
+            Box::new(Kind::<AlmanacWidget>::new(
+                "黄历",
+                data_dir.join("almanac-preferences.json"),
+                0x500,
             )),
             Box::new(Kind::<CountdownWidget>::new(
                 "倒数日",

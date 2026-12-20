@@ -16,6 +16,8 @@ pub type IconSource<'a> = &'a dyn Fn(&str) -> Option<&'static str>;
 /// `background` paints the canvas first (a wallpaper-like color previews
 /// translucency).
 pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -> String {
+    // Clip ids unique across calls, so several scenes can share a document.
+    static CLIPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let k = scene.scale;
     let (w, h) = (scene.size.width * k, scene.size.height * k);
     let mut out = String::new();
@@ -33,8 +35,6 @@ pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -
     let _ = write!(out, r#"<g transform="scale({k})">"#);
     let mut defs = String::new();
     let mut depth = 0usize;
-    // Unique across calls, so several scenes can share one SVG document.
-    static CLIPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     for (n, op) in scene.ops().iter().enumerate() {
         match op {
             Op::Backdrop {

@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+lume-almanac.workspace = true
 lume-calendar.workspace = true
 lume-calendar-widget.workspace = true
 lume-clock.workspace = true

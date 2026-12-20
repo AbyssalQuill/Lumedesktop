@@ -665,6 +665,19 @@ fn calendars(base: &Path) {
             let _ = write!(svg, r#"<g transform="translate({px},{py})">{inner}</g>"#);
         }
     }
+    // The almanac, a panel of its own beside the squares.
+    let size = Size::new(400.0, 190.0);
+    let mut scene = Scene::new(size);
+    lume_widget::look::backdrop(
+        &mut scene,
+        size,
+        lume_widget::WidgetMaterial::Liquid,
+        lume_widget::look::panel_radius(size),
+    );
+    let page = lume_almanac::Page::for_date(today);
+    lume_almanac::draw(&host, &mut scene, size, &page, [0.0; 2]);
+    let inner = lume_scene::svg::to_svg(&scene, &lume_icons::inner, None);
+    let _ = write!(svg, r#"<g transform="translate(860,600)">{inner}</g>"#);
     svg.push_str("</svg>");
     raster(base, &svg);
 }

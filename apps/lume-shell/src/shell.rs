@@ -734,10 +734,10 @@ mod tests {
             .iter()
             .map(|(l, _)| l.clone())
             .collect();
-        assert_eq!(labels, ["时间", "日历", "倒数日", "番茄钟"]);
-        assert_eq!(marks(&shell), [false, false, false, false]);
+        assert_eq!(labels, ["时间", "日历", "黄历", "倒数日", "番茄钟"]);
+        assert_eq!(marks(&shell), [false; 5]);
         shell.handle(&mut host, 0, vec![DockRequest::ToggleWidget(0)]);
-        assert_eq!(marks(&shell), [true, false, false, false]);
+        assert_eq!(marks(&shell), [true, false, false, false, false]);
         let first = *host.surfaces.keys().last().unwrap();
         // 新建时间 in the widget's own menu: a copy in slot 1, on.
         shell.event(
@@ -777,7 +777,7 @@ mod tests {
                 item: Some(lume_widget::menu::CLOSE),
             },
         );
-        assert_eq!(marks(&shell), [false, false, false, false]);
+        assert_eq!(marks(&shell), [false; 5]);
         // The other kinds switch the same way, and come back after a restart.
         shell.handle(
             &mut host,
@@ -786,9 +786,11 @@ mod tests {
                 DockRequest::ToggleWidget(1),
                 DockRequest::ToggleWidget(2),
                 DockRequest::ToggleWidget(3),
+                DockRequest::ToggleWidget(4),
             ],
         );
-        assert_eq!(marks(&shell), [false, true, true, true]);
+        assert_eq!(marks(&shell), [false, true, true, true, true]);
+        assert!(dir.join("almanac-preferences.json").is_file());
         assert!(dir.join("pomodoro-preferences.json").is_file());
         assert!(dir.join("calendar-preferences.json").is_file());
         let surfaces = host.surfaces.len();
@@ -801,9 +803,9 @@ mod tests {
                 .iter()
                 .map(|(_, on)| *on)
                 .collect::<Vec<_>>(),
-            [false, true, true, true]
+            [false, true, true, true, true]
         );
-        assert!(surfaces > 3);
+        assert!(surfaces > 4);
     }
 
     #[test]

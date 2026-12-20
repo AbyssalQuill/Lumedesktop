@@ -519,3 +519,16 @@ The outside-click watch is now counted, so a summoned dock and an open
 picker can watch at once. The materials menu now follows the original's
 order per widget (the clock's 无材质 first; the others end with it, the
 calendar starting with 普通), and 亚克力材质 now has the id it decodes to.
+
+**D60. The almanac widget (`lume-almanac`).** The original's 黄历 panel:
+the lunar date sized to its column, the year and the month and day
+cycles, and the 宜 and 忌 rows, which scroll sideways with the wheel when
+they run long (40 DIP a notch) and show a thin bar once scrolled. Its
+data stays the original's (lunar-javascript 1.7.7 results for 1900–2100,
+values unchanged): `tools/almanac-data.py` packs `almanac_data.inc` into
+`lume-calendar`'s `data/almanac.bin` (537 KB), read in place, beside the
+lunar tables it shares a date range with; the lucky directions stay a
+ten-row table in code. It is a panel widget (D58) with the shared widget
+file, 400 × 190 by default, resized from 320 × 152; panels now take their
+own minimum size, and a panel without styles has no style submenu. It
+checks the date at least hourly and turns the page at midnight.

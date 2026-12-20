@@ -72,5 +72,6 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
       (`lume-calendar-widget`, D59): spacious, split and island months,
       the four squares, the month picker and the day tooltip. The to-do
       board (样式三) draws as split until the to-do module.
-    - Next: the almanac widget, to-do (and the calendar's board), notes,
+    - ✓ (compiles, not yet run) The almanac widget (`lume-almanac`, D60).
+    - Next: to-do (and the calendar's board), notes,
       weather, performance, then desktop icons and the organizer.

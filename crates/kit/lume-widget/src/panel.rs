@@ -78,8 +78,9 @@ fn material_name(m: WidgetMaterial) -> &'static str {
 
 impl PanelPrefs {
     /// The file's values; `None` when it breaks the original's rules (the
-    /// widget then starts from the defaults, as the original did).
-    pub fn read(v: &Value) -> Option<Self> {
+    /// widget then starts from the defaults, as the original did). `min`:
+    /// the widget's smallest size (`widget::Limits`).
+    pub fn read(v: &Value, min: Size) -> Option<Self> {
         let o = v.as_object()?;
         if o.get("version")?.as_i64()? != 1 {
             return None;
@@ -110,9 +111,10 @@ impl PanelPrefs {
                 None => SOLID_DEFAULT,
             },
         };
-        let size = |v: i32| (MIN as i32..=MAX as i32).contains(&v);
+        let size = |v: i32, min: f32| (min as i32..=MAX as i32).contains(&v);
         let place = |v: i32| (-100_000..=100_000).contains(&v);
-        (size(p.width) && size(p.height) && place(p.x) && place(p.y)).then_some(p)
+        (size(p.width, min.width) && size(p.height, min.height) && place(p.x) && place(p.y))
+            .then_some(p)
     }
 
     pub fn write(&self) -> Value {
@@ -127,11 +129,11 @@ impl PanelPrefs {
         v
     }
 
-    pub fn load(path: &Path) -> Self {
+    pub fn load(path: &Path, min: Size) -> Self {
         std::fs::read_to_string(path)
             .ok()
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .and_then(|v| Self::read(&v))
+            .and_then(|v| Self::read(&v, min))
             .unwrap_or_default()
     }
 
@@ -162,7 +164,13 @@ pub trait Content: std::fmt::Debug {
     const NAME: &'static str;
     /// 新建<kind> in its menu, `None` when it cannot be added again.
     const CREATE: Option<&'static str>;
-    /// The menu's style submenu: its title and the styles' names.
+    /// The smallest size it can be resized to (the largest is 720 × 720).
+    const MIN: Size = Size {
+        width: MIN,
+        height: MIN,
+    };
+    /// The menu's style submenu: its title and the styles' names (none: no
+    /// submenu).
     fn styles(&self) -> (&'static str, &'static [&'static str]);
     /// The style in use, from 0.
     fn style(&self) -> usize;
@@ -189,6 +197,10 @@ pub trait Content: std::fmt::Debug {
     /// A press began at `at` on the content (`None`: it ended without a
     /// click); `true` to draw again.
     fn press(&mut self, _at: Option<Point>, _size: Size) -> bool {
+        false
+    }
+    /// The wheel turned over `at` (lines); `true` to draw again.
+    fn scroll(&mut self, _host: &dyn Host, _at: Point, _dx: f32, _dy: f32, _size: Size) -> bool {
         false
     }
     /// Its tick fired; `true` to draw again.
@@ -393,18 +405,20 @@ impl<C: Content> Panel<C> {
             items.push(menu::create(label));
         }
         let (title, names) = self.content.styles();
-        items.push(MenuItem::Submenu {
-            label: title.into(),
-            items: names
-                .iter()
-                .enumerate()
-                .map(|(n, name)| MenuItem::Action {
-                    id: STYLE_FIRST + n as u32,
-                    label: (*name).into(),
-                    checked: n == self.content.style(),
-                })
-                .collect(),
-        });
+        if !names.is_empty() {
+            items.push(MenuItem::Submenu {
+                label: title.into(),
+                items: names
+                    .iter()
+                    .enumerate()
+                    .map(|(n, name)| MenuItem::Action {
+                        id: STYLE_FIRST + n as u32,
+                        label: (*name).into(),
+                        checked: n == self.content.style(),
+                    })
+                    .collect(),
+            });
+        }
         items.push(menu::materials(self.prefs.material, false));
         items.extend(menu::panel_tail(self.prefs.locked));
         host.show_menu(
@@ -517,6 +531,14 @@ impl<C: Content> Widget for Panel<C> {
                         self.draw(host, board);
                     }
                     PointerEvent::Leave if self.content.hover(None, size) => self.draw(host, board),
+                    PointerEvent::Scroll { dx, dy } => {
+                        if !self.frame.busy()
+                            && self.content.scroll(host, *position, *dx, *dy, size)
+                        {
+                            self.draw(host, board);
+                        }
+                        return;
+                    }
                     _ => {}
                 }
                 if self.pressed {
@@ -533,8 +555,10 @@ impl<C: Content> Widget for Panel<C> {
                 {
                     Outcome::Moved | Outcome::Cancelled => self.draw(host, board),
                     Outcome::Resizing { size: wanted, .. } => {
-                        let clamp = |v: f32| v.round().clamp(MIN, MAX);
-                        let next = Size::new(clamp(wanted.width), clamp(wanted.height));
+                        let next = Size::new(
+                            wanted.width.round().clamp(C::MIN.width, MAX),
+                            wanted.height.round().clamp(C::MIN.height, MAX),
+                        );
                         if next != self.frame.bounds().size {
                             self.frame.resize_to(host, board, *surface, next);
                             self.draw(host, board);
@@ -585,7 +609,7 @@ impl<C: Content> Widget for Panel<C> {
 
 impl<C: Content> crate::Instance for Panel<C> {
     fn open(key: u32, path: &Path) -> Self {
-        Panel::new(key, path, PanelPrefs::load(path), C::open(path))
+        Panel::new(key, path, PanelPrefs::load(path, C::MIN), C::open(path))
     }
 
     fn fresh(key: u32, path: &Path) -> Self {
