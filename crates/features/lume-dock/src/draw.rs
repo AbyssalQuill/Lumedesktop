@@ -137,6 +137,7 @@ impl Dock {
                 to: f.point(Point::new(x, m::PLATE_BOTTOM - 12.0)),
                 width: 2.0,
                 color: tone.rule,
+                round: false,
             });
             return;
         }
@@ -392,6 +393,7 @@ impl Dock {
                 weight: 400,
                 color: white(0.96),
                 align: Align::Center,
+                ..TextStyle::default()
             },
         });
     }
@@ -458,6 +460,7 @@ impl Dock {
                     to: f.point(Point::new(page.x() + size * 0.49, y)),
                     width: size * 0.055,
                     color: Color::rgb(0x29, 0x65, 0x82).with_alpha(0.8),
+                    round: false,
                 });
             }
         });
@@ -493,6 +496,7 @@ impl Dock {
                     weight: 400,
                     color: white(0.95),
                     align: Align::Center,
+                    ..TextStyle::default()
                 },
             });
         }

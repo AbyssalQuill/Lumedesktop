@@ -193,6 +193,7 @@ impl Host for WinHost {
 
     fn destroy_surface(&mut self, id: SurfaceId) {
         if let Some(s) = self.surfaces.remove(&id) {
+            crate::forget_cursor(id);
             crate::unregister_windows(&s);
             s.destroy();
         }
@@ -261,6 +262,23 @@ impl Host for WinHost {
     fn measure_text(&self, text: &str, size: f32) -> f32 {
         // DirectWrite layouts are cheap; the format cache needs `&mut`.
         crate::measure(text, size)
+    }
+
+    fn text_ink(&self, text: &str, style: &lume_scene::TextStyle) -> lume_scene::TextInk {
+        crate::ink(text, style)
+    }
+
+    fn set_cursor(&mut self, surface: SurfaceId, cursor: lume_platform::Cursor) {
+        let input = self.surfaces.get(&surface).and_then(|s| s.input);
+        crate::set_cursor(surface, cursor, input);
+    }
+
+    fn local_time(&self) -> lume_platform::LocalTime {
+        crate::clockwall::now()
+    }
+
+    fn zone_city(&self) -> Option<String> {
+        crate::clockwall::zone_city()
     }
 
     fn backdrop_luminance(&self, rect: Rect) -> Option<f32> {

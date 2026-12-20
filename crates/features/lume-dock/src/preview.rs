@@ -562,6 +562,7 @@ fn draw_card(s: &mut Scene, card: &Card, icon: Option<ImageId>, alpha: f32) {
             weight: 400,
             color: TITLE_INK,
             align: Align::Start,
+            ..TextStyle::default()
         },
     });
     if let Some(rect) = card.image {

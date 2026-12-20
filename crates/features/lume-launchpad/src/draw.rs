@@ -26,6 +26,7 @@ fn style(size: f32, alpha: f32, align: Align) -> TextStyle {
         weight: 400,
         color: white(alpha),
         align,
+        ..TextStyle::default()
     }
 }
 
@@ -237,6 +238,7 @@ impl Launchpad {
             to: Point::new(g.x + 8.6, g.y + 8.6),
             width: 1.5,
             color: white(0.8),
+            round: false,
         });
         if !in_view {
             // Add button (L:1464).
@@ -253,6 +255,7 @@ impl Launchpad {
                     to: Point::new(c.x + dx, c.y + dy),
                     width: 1.7,
                     color: white(0.92),
+                    round: false,
                 });
             }
         }
@@ -328,6 +331,7 @@ impl Launchpad {
                     to: Point::new(to, rect.bottom() - 1.5),
                     width: 1.0,
                     color: white(0.85),
+                    round: false,
                 });
             }
         }
@@ -337,6 +341,7 @@ impl Launchpad {
                 to: Point::new(placed.caret_x + 0.5, rect.bottom() - 1.0),
                 width: 1.0,
                 color: white(0.95),
+                round: false,
             });
         }
         scene.push(Op::PopClip);
@@ -388,6 +393,7 @@ impl Launchpad {
                 to: b,
                 width: 1.8,
                 color: white(0.9),
+                round: false,
             });
         }
         if let Some(v) = &self.view {
@@ -576,6 +582,7 @@ impl Launchpad {
                     to: b,
                     width: 1.6,
                     color: white(alpha),
+                    round: false,
                 });
             }
         };

@@ -41,6 +41,7 @@ impl Painter<'_> {
                     weight: if bold { 650 } else { 400 },
                     color: Color::BLACK.with_alpha(alpha * 0.5),
                     align,
+                    ..TextStyle::default()
                 },
             });
         }
@@ -52,6 +53,7 @@ impl Painter<'_> {
                 weight: if bold { 650 } else { 400 },
                 color: white(alpha),
                 align,
+                ..TextStyle::default()
             },
         });
     }
@@ -175,6 +177,7 @@ impl ControlCenter {
                     to: Point::new(r.right(), r.bottom() - 2.0),
                     width: 2.0,
                     color: Color::rgb(0x8e, 0xa5, 0xff),
+                    round: false,
                 });
             }
             if self.password.is_some() {
@@ -270,6 +273,7 @@ impl ControlCenter {
                 to: Point::new(x + 127.0, y + 71.0),
                 width: 1.0,
                 color: white(0.1),
+                round: false,
             });
             p.glyph(id::CHEVRON_RIGHT, Point::new(x + 136.0, y + 26.0), 1.0);
             p.hit(
@@ -735,6 +739,7 @@ impl ControlCenter {
                 to: Point::new(caret_x, field.bottom() - 8.0),
                 width: 1.0,
                 color: Color::WHITE,
+                round: false,
             });
         }
         p.scene.push(Op::PopClip);

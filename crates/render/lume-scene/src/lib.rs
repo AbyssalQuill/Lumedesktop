@@ -145,12 +145,57 @@ pub enum Align {
     End,
 }
 
+/// The typeface a text is set in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Font {
+    /// The system UI face for the text's script (Segoe UI, `Microsoft YaHei
+    /// UI`), as the original picked it.
+    #[default]
+    Ui,
+    /// A family by name: one Lume ships (`ui/assets/fonts`, the clock
+    /// faces) or an installed one.
+    Family(&'static str),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextStyle {
     pub size: f32,
     pub weight: u16,
     pub color: Color,
     pub align: Align,
+    pub font: Font,
+    /// Space added on both sides of every character, scene units
+    /// (DirectWrite's leading and trailing spacing).
+    pub spacing: f32,
+    /// Every digit as wide as the others, so running numbers stay put.
+    pub tabular: bool,
+}
+
+impl Default for TextStyle {
+    fn default() -> Self {
+        Self {
+            size: 14.0,
+            weight: 400,
+            color: Color::WHITE,
+            align: Align::Center,
+            font: Font::Ui,
+            spacing: 0.0,
+            tabular: false,
+        }
+    }
+}
+
+/// How one line of text sets, from [`TextStyle`] and the platform's fonts.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct TextInk {
+    /// Advance width, trailing spaces included.
+    pub width: f32,
+    /// Line height.
+    pub height: f32,
+    /// Where the glyphs reach, relative to the line's box at the origin
+    /// (`width` × `height`, set from its left edge). Script faces reach
+    /// well outside it.
+    pub ink: Rect,
 }
 
 /// One step of a [`Op::Path`] outline.
@@ -216,6 +261,8 @@ pub enum Op {
         to: Point,
         width: f32,
         color: Color,
+        /// Round caps (clock hands); otherwise flat.
+        round: bool,
     },
     Ellipse {
         rect: Rect,

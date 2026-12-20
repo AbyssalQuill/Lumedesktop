@@ -21,6 +21,7 @@ mod app_icon;
 mod apps;
 mod backdrop;
 mod clock;
+mod clockwall;
 mod controls;
 mod drop;
 mod genie;
@@ -72,14 +73,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DispatchMessageW,
     EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_NAMECHANGE, EVENT_SYSTEM_FOREGROUND,
     EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, GetClassNameW,
-    GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowRect, HTTRANSPARENT, IDC_ARROW,
-    KillTimer, LoadCursorW, MA_ACTIVATE, MA_NOACTIVATE, MSG, PostQuitMessage, RegisterClassExW,
-    RegisterShellHookWindow, RegisterWindowMessageW, SetTimer, TranslateMessage, WINDOW_EX_STYLE,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CAPTURECHANGED, WM_CLOSE, WM_DISPLAYCHANGE,
-    WM_DRAWITEM, WM_ENDSESSION, WM_HOTKEY, WM_INITMENUPOPUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MEASUREITEM, WM_MENUCHAR, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_NCHITTEST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER,
-    WNDCLASSEXW, WS_EX_NOACTIVATE, WS_POPUP,
+    GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowRect, HTCLIENT, HTTRANSPARENT,
+    IDC_ARROW, KillTimer, LoadCursorW, MA_ACTIVATE, MA_NOACTIVATE, MSG, PostQuitMessage,
+    RegisterClassExW, RegisterShellHookWindow, RegisterWindowMessageW, SetTimer, TranslateMessage,
+    WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CAPTURECHANGED, WM_CLOSE,
+    WM_DISPLAYCHANGE, WM_DRAWITEM, WM_ENDSESSION, WM_HOTKEY, WM_INITMENUPOPUP, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MEASUREITEM, WM_MENUCHAR, WM_MOUSEACTIVATE,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
+    WM_SETTINGCHANGE, WM_TIMECHANGE, WM_TIMER, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_POPUP,
 };
 use windows_core::w;
 
@@ -125,6 +126,8 @@ thread_local! {
     static OWNER: Cell<isize> = const { Cell::new(0) };
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
     static SHELL_HOOK: Cell<u32> = const { Cell::new(0) };
+    /// The pointer shape each surface asked for ([`Host::set_cursor`]).
+    static CURSORS: RefCell<HashMap<SurfaceId, lume_platform::Cursor>> = RefCell::new(HashMap::new());
     static MEASURE: RefCell<Option<*mut gfx::Gfx>> = const { RefCell::new(None) };
 }
 
@@ -185,6 +188,50 @@ pub(crate) fn to_scene(hwnd: HWND, x: i32, y: i32) -> Option<Point> {
 }
 
 /// Text width through the shared renderer (used from `Host::measure_text`).
+pub(crate) fn ink(text: &str, style: &lume_scene::TextStyle) -> lume_scene::TextInk {
+    MEASURE.with(|m| match *m.borrow() {
+        // SAFETY: as in `measure`.
+        Some(gfx) => unsafe { (*gfx).ink(text, style) },
+        None => lume_scene::TextInk::default(),
+    })
+}
+
+/// Shows `cursor` now when the pointer is over `surface`'s input window.
+pub(crate) fn set_cursor(surface: SurfaceId, cursor: lume_platform::Cursor, input: Option<HWND>) {
+    CURSORS.with(|c| c.borrow_mut().insert(surface, cursor));
+    let Some(input) = input else { return };
+    let mut at = POINT::default();
+    unsafe {
+        if windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut at).is_ok()
+            && (windows::Win32::UI::WindowsAndMessaging::WindowFromPoint(at) == input
+                || windows::Win32::UI::Input::KeyboardAndMouse::GetCapture() == input)
+        {
+            windows::Win32::UI::WindowsAndMessaging::SetCursor(Some(cursor_handle(cursor)));
+        }
+    }
+}
+
+fn cursor_handle(
+    cursor: lume_platform::Cursor,
+) -> windows::Win32::UI::WindowsAndMessaging::HCURSOR {
+    use lume_platform::Cursor;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE,
+    };
+    let id = match cursor {
+        Cursor::Arrow => IDC_ARROW,
+        Cursor::ResizeNs => IDC_SIZENS,
+        Cursor::ResizeEw => IDC_SIZEWE,
+        Cursor::ResizeNwse => IDC_SIZENWSE,
+        Cursor::ResizeNesw => IDC_SIZENESW,
+    };
+    unsafe { LoadCursorW(None, id) }.unwrap_or_default()
+}
+
+pub(crate) fn forget_cursor(surface: SurfaceId) {
+    CURSORS.with(|c| c.borrow_mut().remove(&surface));
+}
+
 pub(crate) fn measure(text: &str, size: f32) -> f32 {
     MEASURE.with(|m| match *m.borrow() {
         // SAFETY: points at the host's `Gfx`, alive for the whole run loop,
@@ -647,6 +694,7 @@ unsafe extern "system" fn host_proc(
             _ => post(Event::SystemSettingsChanged),
         },
         WM_DISPLAYCHANGE => queue(Msg::Monitors),
+        WM_TIMECHANGE => post(Event::TimeChanged),
         WM_CLOSE | WM_ENDSESSION => unsafe { PostQuitMessage(0) },
         m if m != 0 && m == SHELL_HOOK.get() => {
             if wparam.0 == HSHELL_FLASH {
@@ -694,6 +742,15 @@ unsafe extern "system" fn input_proc(
     let Some((surface, _)) = WINDOWS.with(|w| w.borrow().get(&key).copied()) else {
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     };
+    if msg == WM_SETCURSOR && (lparam.0 & 0xFFFF) as u32 == HTCLIENT {
+        let cursor = CURSORS.with(|c| c.borrow().get(&surface).copied());
+        if let Some(cursor) = cursor.filter(|c| *c != lume_platform::Cursor::Arrow) {
+            unsafe {
+                windows::Win32::UI::WindowsAndMessaging::SetCursor(Some(cursor_handle(cursor)))
+            };
+            return LRESULT(1);
+        }
+    }
     let send = |event: PointerEvent, x: i32, y: i32| {
         let position = to_scene(hwnd, x, y).unwrap_or_default();
         post(Event::Pointer {

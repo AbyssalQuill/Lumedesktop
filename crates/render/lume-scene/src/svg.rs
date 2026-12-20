@@ -5,7 +5,7 @@
 
 use std::fmt::Write;
 
-use crate::{Align, Color, Material, Op, Scene, Toward};
+use crate::{Align, Color, Font, Material, Op, Scene, Toward};
 use lume_geometry::Rect;
 
 /// Looks up the inner SVG markup (paths on a 24×24 grid using
@@ -111,10 +111,16 @@ pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -
                 to,
                 width,
                 color,
+                round,
             } => {
+                let cap = if *round {
+                    r#" stroke-linecap="round""#
+                } else {
+                    ""
+                };
                 let _ = write!(
                     out,
-                    r#"<line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke-width="{width}" {}/>"#,
+                    r#"<line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke-width="{width}"{cap} {}/>"#,
                     from.x,
                     from.y,
                     to.x,
@@ -213,9 +219,18 @@ pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -
                     Align::End => (rect.right(), "end"),
                 };
                 let y = rect.center().y + style.size * 0.35;
+                let family = match style.font {
+                    Font::Ui => String::new(),
+                    Font::Family(name) => format!(r#" font-family="{}""#, escape(name)),
+                };
+                let spacing = if style.spacing == 0.0 {
+                    String::new()
+                } else {
+                    format!(r#" letter-spacing="{:.2}""#, style.spacing * 2.0)
+                };
                 let _ = write!(
                     out,
-                    r#"<text x="{x:.2}" y="{y:.2}" font-size="{}" font-weight="{}" text-anchor="{anchor}" {}>{}</text>"#,
+                    r#"<text x="{x:.2}" y="{y:.2}" font-size="{}" font-weight="{}"{family}{spacing} text-anchor="{anchor}" {}>{}</text>"#,
                     style.size,
                     style.weight,
                     fill_attr(style.color),
@@ -358,6 +373,7 @@ mod tests {
                     weight: 400,
                     color: Color::BLACK,
                     align: Align::Center,
+                    ..TextStyle::default()
                 },
             });
         });

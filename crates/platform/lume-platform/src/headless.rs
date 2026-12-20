@@ -328,6 +328,10 @@ pub struct HeadlessHost {
     pub taskbar: HeadlessTaskbar,
     /// What [`Host::now`] answers; tests move it.
     pub clock: f64,
+    /// What [`Host::local_time`] answers.
+    pub wall: crate::LocalTime,
+    /// The last cursor each surface asked for.
+    pub cursors: BTreeMap<SurfaceId, crate::Cursor>,
     pub quit: bool,
     frame_requested: bool,
     next_surface: u32,
@@ -379,6 +383,8 @@ impl HeadlessHost {
             wallpapers: HeadlessWallpapers::default(),
             taskbar: HeadlessTaskbar::default(),
             clock: 0.0,
+            wall: crate::LocalTime::default(),
+            cursors: BTreeMap::new(),
             quit: false,
             frame_requested: false,
             next_surface: 1,
@@ -595,6 +601,29 @@ impl Host for HeadlessHost {
 
     fn now(&self) -> f64 {
         self.clock
+    }
+
+    fn text_ink(&self, text: &str, style: &lume_scene::TextStyle) -> lume_scene::TextInk {
+        let n = text.chars().count() as f32;
+        let width = self.measure_text(text, style.size) + 2.0 * style.spacing * n;
+        let height = style.size * 4.0 / 3.0;
+        lume_scene::TextInk {
+            width,
+            height,
+            ink: Rect::new(0.0, height * 0.2, width, height * 0.65),
+        }
+    }
+
+    fn set_cursor(&mut self, surface: SurfaceId, cursor: crate::Cursor) {
+        self.cursors.insert(surface, cursor);
+    }
+
+    fn local_time(&self) -> crate::LocalTime {
+        self.wall
+    }
+
+    fn zone_city(&self) -> Option<String> {
+        Some("北京".into())
     }
 
     fn wallpapers(&mut self) -> &mut dyn crate::Wallpapers {

@@ -18,6 +18,7 @@ pub mod headless;
 pub mod media;
 pub mod system;
 pub mod taskbar;
+pub mod time;
 pub mod wallpaper;
 
 pub use media::{Media, MediaCommand, Notice, NoticeAccess, NoticeSource, Notices, NowPlaying};
@@ -27,6 +28,7 @@ pub use system::{
     SystemDetail, SystemState,
 };
 pub use taskbar::Taskbar;
+pub use time::LocalTime;
 pub use wallpaper::{WallpaperKind, WallpaperSpec, WallpaperStatus, Wallpapers};
 
 use std::path::{Path, PathBuf};
@@ -88,6 +90,21 @@ pub struct SurfaceSpec {
 }
 
 // ---- input ----------------------------------------------------------------
+
+/// Pointer shapes a surface can ask for ([`Host::set_cursor`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Cursor {
+    #[default]
+    Arrow,
+    /// Resizing up or down.
+    ResizeNs,
+    /// Resizing left or right.
+    ResizeEw,
+    /// Resizing toward the top-left or bottom-right corner.
+    ResizeNwse,
+    /// Resizing toward the top-right or bottom-left corner.
+    ResizeNesw,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Button {
@@ -264,6 +281,8 @@ pub enum Event {
     NoticesArrived,
     /// A wallpaper's [`WallpaperStatus`] changed.
     WallpaperChanged,
+    /// The system clock or time zone changed.
+    TimeChanged,
     /// Lume's notification-area icon was double-clicked.
     AppIconOpened,
     /// A [`Host::recycle`] call finished.
@@ -472,6 +491,14 @@ pub trait Host {
 
     /// Width of `text` in DIPs at `size`, in the UI font.
     fn measure_text(&self, text: &str, size: f32) -> f32;
+    /// How `text` sets in `style`: its box and where its glyphs reach.
+    fn text_ink(&self, text: &str, style: &lume_scene::TextStyle) -> lume_scene::TextInk;
+    /// The pointer's shape over `surface` until it changes again.
+    fn set_cursor(&mut self, surface: SurfaceId, cursor: Cursor);
+    /// The wall-clock time in the user's time zone.
+    fn local_time(&self) -> LocalTime;
+    /// The first city the system names for its time zone ("北京"), if any.
+    fn zone_city(&self) -> Option<String>;
     /// Average luminance (0 black … 1 white) of what is behind `rect`
     /// (virtual-desktop logical pixels), ignoring Lume's own surfaces.
     fn backdrop_luminance(&self, rect: Rect) -> Option<f32>;

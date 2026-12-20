@@ -54,6 +54,7 @@ fn text(
             weight,
             color,
             align,
+            ..TextStyle::default()
         },
     });
 }
