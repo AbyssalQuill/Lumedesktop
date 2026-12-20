@@ -1,0 +1,303 @@
+//! Scene → SVG export, for design previews and golden tests.
+//!
+//! Glass materials and platform images cannot be expressed in SVG; they are
+//! drawn as flat stand-ins that keep the layout readable.
+
+use std::fmt::Write;
+
+use crate::{Align, Color, Material, Op, Scene, Toward};
+use lume_geometry::Rect;
+
+/// Looks up the inner SVG markup (paths on a 24×24 grid using
+/// `currentColor`) for an icon id.
+pub type IconSource<'a> = &'a dyn Fn(&str) -> Option<&'static str>;
+
+/// Renders `scene` as a standalone SVG document in logical pixels.
+/// `background` paints the canvas first (a wallpaper-like color previews
+/// translucency).
+pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -> String {
+    let k = scene.scale;
+    let (w, h) = (scene.size.width * k, scene.size.height * k);
+    let mut out = String::new();
+    let _ = write!(
+        out,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" font-family="Segoe UI, Microsoft YaHei UI, sans-serif">"#
+    );
+    if let Some(bg) = background {
+        let _ = write!(
+            out,
+            r#"<rect width="{w}" height="{h}" fill="{}"/>"#,
+            rgb(bg)
+        );
+    }
+    let _ = write!(out, r#"<g transform="scale({k})">"#);
+    let mut defs = String::new();
+    let mut depth = 0usize;
+    for (n, op) in scene.ops().iter().enumerate() {
+        match op {
+            Op::Backdrop {
+                rect,
+                radius,
+                material,
+            } => {
+                let fill = match material {
+                    Material::LiquidGlass { .. } => Color::rgba(255, 255, 255, 46),
+                    Material::Frosted => Color::rgba(222, 232, 240, 110),
+                    Material::Acrylic(a) => a.tint.with_alpha(a.opacity),
+                    Material::None => Color::rgba(255, 255, 255, 1),
+                };
+                rect_el(&mut out, *rect, *radius, &fill_attr(fill));
+                if matches!(material, Material::LiquidGlass { .. } | Material::Frosted) {
+                    rect_el(
+                        &mut out,
+                        *rect,
+                        *radius,
+                        r##"fill="none" stroke="#fff" stroke-opacity=".35""##,
+                    );
+                }
+            }
+            Op::Shadow {
+                rect,
+                radius,
+                blur,
+                offset,
+                color,
+            } => {
+                let _ = write!(
+                    defs,
+                    r#"<filter id="f{n}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="{:.2}"/></filter>"#,
+                    blur / 2.0
+                );
+                rect_el(
+                    &mut out,
+                    rect.translate(*offset),
+                    *radius,
+                    &format!(r#"{} filter="url(#f{n})""#, fill_attr(*color)),
+                );
+            }
+            Op::RoundedRect { rect, radius, fill } => {
+                rect_el(&mut out, *rect, *radius, &fill_attr(*fill));
+            }
+            Op::Stroke {
+                rect,
+                radius,
+                width,
+                color,
+                dashed,
+            } => {
+                let dash = if *dashed {
+                    format!(
+                        r#" stroke-dasharray="{:.2} {:.2}""#,
+                        width * 3.0,
+                        width * 2.0
+                    )
+                } else {
+                    String::new()
+                };
+                rect_el(
+                    &mut out,
+                    *rect,
+                    *radius,
+                    &format!(
+                        r#"fill="none" {} stroke-width="{width}"{dash}"#,
+                        stroke_attr(*color)
+                    ),
+                );
+            }
+            Op::Line {
+                from,
+                to,
+                width,
+                color,
+            } => {
+                let _ = write!(
+                    out,
+                    r#"<line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke-width="{width}" {}/>"#,
+                    from.x,
+                    from.y,
+                    to.x,
+                    to.y,
+                    stroke_attr(*color)
+                );
+            }
+            Op::Ellipse { rect, fill } => {
+                let c = rect.center();
+                let _ = write!(
+                    out,
+                    r#"<ellipse cx="{:.2}" cy="{:.2}" rx="{:.2}" ry="{:.2}" {}/>"#,
+                    c.x,
+                    c.y,
+                    rect.width() / 2.0,
+                    rect.height() / 2.0,
+                    fill_attr(*fill)
+                );
+            }
+            Op::Icon { rect, icon } => {
+                let inner = icons(icon.id)
+                    .unwrap_or(r#"<rect x="4" y="4" width="16" height="16" rx="4"/>"#);
+                let s = rect.width() / 24.0;
+                let place = format!("translate({:.2} {:.2}) scale({s:.4})", rect.x(), rect.y());
+                if let Some(halo) = icon.halo {
+                    let _ = write!(
+                        out,
+                        r#"<g transform="{place}" color="{}" opacity="{:.3}" stroke-width="4">{inner}</g>"#,
+                        rgb(halo),
+                        halo.alpha()
+                    );
+                }
+                let _ = write!(
+                    out,
+                    r#"<g transform="{place}" color="{}" opacity="{:.3}">{inner}</g>"#,
+                    rgb(icon.color),
+                    icon.color.alpha()
+                );
+            }
+            Op::Image { rect, image } => {
+                let hue = (image.0 * 47) % 360;
+                rect_el(
+                    &mut out,
+                    *rect,
+                    rect.width() * 0.22,
+                    &format!(r#"fill="hsl({hue} 55% 58%)""#),
+                );
+            }
+            Op::Reflection {
+                rect,
+                image,
+                ratio,
+                toward,
+            } => {
+                let hue = (image.0 * 47) % 360;
+                let (x2, y2) = match toward {
+                    Toward::Down => (0, 1),
+                    Toward::Up => (0, -1),
+                    Toward::Right => (1, 0),
+                    Toward::Left => (-1, 0),
+                };
+                let (x1, y1) = (i32::from(x2 < 0), i32::from(y2 < 0));
+                let _ = write!(
+                    defs,
+                    r#"<linearGradient id="r{n}" x1="{x1}" y1="{y1}" x2="{}" y2="{}"><stop offset="0" stop-color="hsl({hue} 55% 58%)" stop-opacity=".5"/><stop offset="{ratio:.3}" stop-color="hsl({hue} 55% 58%)" stop-opacity="0"/></linearGradient>"#,
+                    x1 + x2,
+                    y1 + y2
+                );
+                rect_el(
+                    &mut out,
+                    *rect,
+                    rect.width() * 0.22,
+                    &format!(r#"fill="url(#r{n})""#),
+                );
+            }
+            Op::Text { rect, text, style } => {
+                let (x, anchor) = match style.align {
+                    Align::Start => (rect.x(), "start"),
+                    Align::Center => (rect.center().x, "middle"),
+                    Align::End => (rect.right(), "end"),
+                };
+                let y = rect.center().y + style.size * 0.35;
+                let _ = write!(
+                    out,
+                    r#"<text x="{x:.2}" y="{y:.2}" font-size="{}" font-weight="{}" text-anchor="{anchor}" {}>{}</text>"#,
+                    style.size,
+                    style.weight,
+                    fill_attr(style.color),
+                    escape(text)
+                );
+            }
+            Op::PushOpacity(a) => {
+                let _ = write!(out, r#"<g opacity="{a:.3}">"#);
+                depth += 1;
+            }
+            Op::PopOpacity => {
+                if depth > 0 {
+                    depth -= 1;
+                    out.push_str("</g>");
+                }
+            }
+        }
+    }
+    for _ in 0..depth {
+        out.push_str("</g>");
+    }
+    out.push_str("</g>");
+    if !defs.is_empty() {
+        let _ = write!(out, "<defs>{defs}</defs>");
+    }
+    out.push_str("</svg>\n");
+    out
+}
+
+fn rect_el(out: &mut String, r: Rect, radius: f32, attrs: &str) {
+    let radius = radius.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
+    let _ = write!(
+        out,
+        r#"<rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" rx="{radius:.2}" {attrs}/>"#,
+        r.x(),
+        r.y(),
+        r.width(),
+        r.height()
+    );
+}
+
+fn rgb(c: Color) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
+}
+
+fn fill_attr(c: Color) -> String {
+    format!(r#"fill="{}" fill-opacity="{:.3}""#, rgb(c), c.alpha())
+}
+
+fn stroke_attr(c: Color) -> String {
+    format!(r#"stroke="{}" stroke-opacity="{:.3}""#, rgb(c), c.alpha())
+}
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{IconRef, TextStyle};
+    use lume_geometry::Size;
+
+    #[test]
+    fn exports_balanced_groups() {
+        let mut s = Scene::new(Size::new(100.0, 50.0));
+        s.with_opacity(0.5, |s| {
+            s.push(Op::RoundedRect {
+                rect: Rect::new(0.0, 0.0, 10.0, 10.0),
+                radius: 3.0,
+                fill: Color::WHITE,
+            });
+            s.push(Op::Icon {
+                rect: Rect::new(0.0, 0.0, 24.0, 24.0),
+                icon: IconRef {
+                    id: "x",
+                    color: Color::BLACK,
+                    halo: Some(Color::WHITE),
+                },
+            });
+            s.push(Op::Text {
+                rect: Rect::new(0.0, 20.0, 100.0, 20.0),
+                text: "a<b".into(),
+                style: TextStyle {
+                    size: 12.0,
+                    weight: 400,
+                    color: Color::BLACK,
+                    align: Align::Center,
+                },
+            });
+        });
+        let svg = to_svg(
+            &s,
+            &|_| Some("<path d=\"M0 0\"/>"),
+            Some(Color::rgb(10, 20, 30)),
+        );
+        assert_eq!(svg.matches("<g").count(), svg.matches("</g>").count());
+        assert!(svg.contains("a&lt;b"));
+        assert!(svg.starts_with("<svg") && svg.trim_end().ends_with("</svg>"));
+    }
+}

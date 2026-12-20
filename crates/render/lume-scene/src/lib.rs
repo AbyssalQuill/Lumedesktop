@@ -1,0 +1,299 @@
+//! Display lists.
+//!
+//! Features never draw directly. They build a [`Scene`], a flat list of
+//! [`Op`]s, and hand it to the platform layer, which renders it with
+//! Direct2D on Windows.
+//!
+//! Keeping the scene as plain data gives three things:
+//! * features stay free of `unsafe` and OS types, and can be unit tested;
+//! * the backend can skip work when a scene equals the last one presented;
+//! * [`svg::to_svg`] turns any scene into an SVG for previews and golden tests.
+
+pub mod svg;
+
+use lume_geometry::{Point, Rect, Size, Vector};
+
+/// Straight (non-premultiplied) sRGB color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Color {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
+}
+
+impl Color {
+    pub const TRANSPARENT: Self = Self::rgba(0, 0, 0, 0);
+    pub const WHITE: Self = Self::rgb(255, 255, 255);
+    pub const BLACK: Self = Self::rgb(0, 0, 0);
+
+    pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
+        Self { r, g, b, a: 255 }
+    }
+
+    pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
+        Self { r, g, b, a }
+    }
+
+    /// Parses `#rgb`, `#rrggbb` or `#rrggbbaa`.
+    pub fn hex(s: &str) -> Option<Self> {
+        let s = s.strip_prefix('#')?;
+        let nib = |i: usize| u8::from_str_radix(s.get(i..=i)?, 16).ok();
+        let byte = |i: usize| u8::from_str_radix(s.get(i..i + 2)?, 16).ok();
+        match s.len() {
+            3 => Some(Self::rgb(nib(0)? * 17, nib(1)? * 17, nib(2)? * 17)),
+            6 => Some(Self::rgb(byte(0)?, byte(2)?, byte(4)?)),
+            8 => Some(Self::rgba(byte(0)?, byte(2)?, byte(4)?, byte(6)?)),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_alpha(self, alpha: f32) -> Self {
+        Self {
+            a: (f32::from(self.a) * alpha.clamp(0.0, 1.0)).round() as u8,
+            ..self
+        }
+    }
+
+    /// Linear blend from `self` to `to` (straight alpha), `t` in 0..1.
+    pub fn lerp(self, to: Self, t: f32) -> Self {
+        let t = t.clamp(0.0, 1.0);
+        let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
+        Self::rgba(
+            mix(self.r, to.r),
+            mix(self.g, to.g),
+            mix(self.b, to.b),
+            mix(self.a, to.a),
+        )
+    }
+
+    pub fn alpha(self) -> f32 {
+        f32::from(self.a) / 255.0
+    }
+}
+
+/// Acrylic parameters. The defaults are the original shell's
+/// (`material/acrylic_background.h:9-14`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Acrylic {
+    pub tint: Color,
+    /// Tint opacity, 0..1.
+    pub opacity: f32,
+    /// Blur radius in DIPs.
+    pub blur: f32,
+    /// Grain (noise) strength, 0..100.
+    pub grain: f32,
+}
+
+impl Default for Acrylic {
+    fn default() -> Self {
+        Self {
+            tint: Color::rgb(0x20, 0x39, 0x42),
+            opacity: 0.66,
+            blur: 60.0,
+            grain: 12.0,
+        }
+    }
+}
+
+/// What fills a glass shape (a dock plate, a panel). The platform renders it
+/// from what is behind the surface.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Material {
+    /// The liquid-glass shader. `contact` is the pointer position that bends
+    /// the highlight, or `None` to hold it still.
+    LiquidGlass { contact: Option<Point> },
+    /// The frosted variant of the glass shader (cool tint, no contact point).
+    Frosted,
+    /// Blurred wallpaper with tint and grain.
+    Acrylic(Acrylic),
+    /// No material: an almost invisible body that keeps the shape clickable.
+    None,
+}
+
+/// A vector icon from `lume-icons`, tinted at draw time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct IconRef {
+    pub id: &'static str,
+    pub color: Color,
+    /// A faint outline in the opposite tone that keeps thin strokes readable
+    /// on busy backgrounds.
+    pub halo: Option<Color>,
+}
+
+/// An image owned by the platform (for example an application icon). The
+/// number is a handle; the platform decides what it points to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ImageId(pub u64);
+
+/// Horizontal text alignment inside a text box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Align {
+    Start,
+    #[default]
+    Center,
+    End,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextStyle {
+    pub size: f32,
+    pub weight: u16,
+    pub color: Color,
+    pub align: Align,
+}
+
+/// Which way a reflection runs away from its image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Toward {
+    Down,
+    Up,
+    Left,
+    Right,
+}
+
+/// One drawing instruction. Coordinates are scene units (see
+/// [`Scene::scale`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Op {
+    /// A glass shape filled with `material`.
+    Backdrop {
+        rect: Rect,
+        radius: f32,
+        material: Material,
+    },
+    /// Soft drop shadow under a rounded rect.
+    Shadow {
+        rect: Rect,
+        radius: f32,
+        blur: f32,
+        offset: Vector,
+        color: Color,
+    },
+    RoundedRect {
+        rect: Rect,
+        radius: f32,
+        fill: Color,
+    },
+    /// Stroke centred on the rounded rect's edge, solid or dashed.
+    Stroke {
+        rect: Rect,
+        radius: f32,
+        width: f32,
+        color: Color,
+        dashed: bool,
+    },
+    Line {
+        from: Point,
+        to: Point,
+        width: f32,
+        color: Color,
+    },
+    Ellipse {
+        rect: Rect,
+        fill: Color,
+    },
+    Icon {
+        rect: Rect,
+        icon: IconRef,
+    },
+    Image {
+        rect: Rect,
+        image: ImageId,
+    },
+    /// A mirrored copy of `image` placed at `rect`, fading out over the first
+    /// `ratio` (0..1) of its length in direction `toward`.
+    Reflection {
+        rect: Rect,
+        image: ImageId,
+        ratio: f32,
+        toward: Toward,
+    },
+    /// One line of text, ellipsized to fit `rect`.
+    Text {
+        rect: Rect,
+        text: String,
+        style: TextStyle,
+    },
+    /// Multiplies the alpha of everything until the matching `PopOpacity`.
+    PushOpacity(f32),
+    PopOpacity,
+}
+
+/// An ordered list of drawing instructions for one surface.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Scene {
+    /// Size in scene units.
+    pub size: Size,
+    /// Logical pixels per scene unit. Lets a feature lay out in its own
+    /// design units (the dock zooms with its icon-size setting) while the
+    /// platform renders crisp at any DPI.
+    pub scale: f32,
+    ops: Vec<Op>,
+}
+
+impl Scene {
+    pub fn new(size: Size) -> Self {
+        Self {
+            size,
+            scale: 1.0,
+            ops: Vec::new(),
+        }
+    }
+
+    /// Reuses the allocation for the next frame.
+    pub fn clear(&mut self, size: Size, scale: f32) {
+        self.size = size;
+        self.scale = scale;
+        self.ops.clear();
+    }
+
+    pub fn push(&mut self, op: Op) {
+        self.ops.push(op);
+    }
+
+    pub fn ops(&self) -> &[Op] {
+        &self.ops
+    }
+
+    /// Runs `f` with every op it pushes faded by `opacity`. Skips the group
+    /// entirely when it is invisible.
+    pub fn with_opacity(&mut self, opacity: f32, f: impl FnOnce(&mut Self)) {
+        if opacity <= 0.001 {
+            return;
+        }
+        if opacity >= 0.999 {
+            f(self);
+            return;
+        }
+        self.push(Op::PushOpacity(opacity));
+        f(self);
+        self.push(Op::PopOpacity);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_colors() {
+        assert_eq!(Color::hex("#fff"), Some(Color::WHITE));
+        assert_eq!(
+            Color::hex("#11223344"),
+            Some(Color::rgba(0x11, 0x22, 0x33, 0x44))
+        );
+        assert_eq!(Color::hex("123456"), None);
+        assert_eq!(Color::hex("#12"), None);
+    }
+
+    #[test]
+    fn invisible_groups_are_dropped() {
+        let mut s = Scene::new(Size::new(10.0, 10.0));
+        s.with_opacity(0.0, |s| s.push(Op::PopOpacity));
+        assert!(s.ops().is_empty());
+        s.with_opacity(0.5, |s| s.push(Op::PopOpacity));
+        assert_eq!(s.ops().len(), 3);
+    }
+}

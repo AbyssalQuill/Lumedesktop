@@ -1,0 +1,11 @@
+[package]
+name = "lume-icons"
+description = "Lume's own minimal line icon set (SVG, 24×24 grid, currentColor)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
