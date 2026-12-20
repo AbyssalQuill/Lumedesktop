@@ -7,7 +7,7 @@ use lume_geometry::{Point, Rect};
 use lume_motion::Motion;
 use lume_platform::{
     Apps, DropEffect, Host, Hotkey, HotkeyId, Layer, Menu, Monitor, MonitorId, PlatformError,
-    ShellCommand, SurfaceId, SurfaceSpec,
+    ShellCommand, SurfaceId, SurfaceSpec, TimerId,
 };
 use lume_scene::Scene;
 use windows::Win32::Foundation::{HWND, POINT};
@@ -16,7 +16,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     UnregisterHotKey,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    GetCursorPos, HHOOK, KillTimer, SPI_GETCLIENTAREAANIMATION,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, SetWindowsHookExW, SystemParametersInfoW,
+    UnhookWindowsHookEx, WH_MOUSE_LL,
 };
 
 use crate::apps::WinApps;
@@ -39,6 +41,9 @@ pub struct WinHost {
     pub owner: HWND,
     pub backdrop: Vec<Grid>,
     next_hotkey: u32,
+    next_timer: usize,
+    /// The low-level mouse hook while outside clicks are watched.
+    mouse_hook: Option<HHOOK>,
     /// Fullscreen state per monitor, for change detection.
     pub fullscreen: HashMap<MonitorId, bool>,
 }
@@ -55,6 +60,8 @@ impl WinHost {
             owner,
             backdrop: Vec::new(),
             next_hotkey: 1,
+            next_timer: crate::FIRST_APP_TIMER,
+            mouse_hook: None,
             fullscreen: HashMap::new(),
         }
     }
@@ -204,6 +211,57 @@ impl Host for WinHost {
             .iter()
             .find(|g| g.monitor.contains(c))
             .and_then(|g| g.mean(physical))
+    }
+
+    fn set_timer(&mut self, seconds: f64) -> TimerId {
+        let id = self.next_timer;
+        // Ids wrap long before they could collide with a pending timer.
+        self.next_timer = if id >= crate::FIRST_APP_TIMER + 0xFFFF {
+            crate::FIRST_APP_TIMER
+        } else {
+            id + 1
+        };
+        let ms = (seconds * 1000.0).round().clamp(10.0, f64::from(u32::MAX)) as u32;
+        unsafe {
+            SetTimer(Some(self.owner), id, ms, None);
+        }
+        TimerId(id as u32)
+    }
+
+    fn cancel_timer(&mut self, id: TimerId) {
+        unsafe {
+            let _ = KillTimer(Some(self.owner), id.0 as usize);
+        }
+    }
+
+    fn cursor(&self) -> Option<Point> {
+        let mut p = POINT::default();
+        unsafe { GetCursorPos(&mut p) }.ok()?;
+        Some(monitors::to_logical_point(&self.displays, p.x, p.y))
+    }
+
+    fn watch_outside_clicks(&mut self, on: bool) {
+        match (on, self.mouse_hook) {
+            (true, None) => {
+                self.mouse_hook = unsafe {
+                    SetWindowsHookExW(
+                        WH_MOUSE_LL,
+                        Some(crate::outside_click_hook),
+                        Some(crate::instance()),
+                        0,
+                    )
+                }
+                .map_err(|e| crate::log(&format!("mouse hook failed: {e}")))
+                .ok();
+            }
+            (false, Some(hook)) => {
+                unsafe {
+                    let _ = UnhookWindowsHookEx(hook);
+                }
+                self.mouse_hook = None;
+            }
+            _ => {}
+        }
     }
 
     fn register_hotkey(&mut self, hotkey: Hotkey) -> Result<HotkeyId, PlatformError> {

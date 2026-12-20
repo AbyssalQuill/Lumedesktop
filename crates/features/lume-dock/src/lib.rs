@@ -3,6 +3,7 @@
 //! * [`prefs`]: the settings file, compatible with existing installs.
 //! * [`items`]: which items show, in which order, and which are running.
 //! * [`metrics`]: every size from the original and the layout math.
+//! * [`preview`]: the window preview gallery.
 //! * [`Dock`]: the feature itself, an [`lume_platform::App`].
 //!
 //! Start with `README.md` in this crate; the original's behavior is written
@@ -14,6 +15,7 @@ pub mod items;
 mod menu;
 pub mod metrics;
 pub mod prefs;
+pub mod preview;
 
 pub use dock::{Dock, DockConfig, DockRequest};
 pub use items::{Item, Kind};

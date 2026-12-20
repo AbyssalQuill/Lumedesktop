@@ -33,11 +33,13 @@ use std::collections::{HashMap, VecDeque};
 
 use lume_geometry::Point;
 use lume_platform::{
-    App, Button, Event, HotkeyId, MonitorId, PlatformError, PointerEvent, SurfaceId,
+    App, Button, Event, HotkeyId, MonitorId, PlatformError, PointerEvent, SurfaceId, TimerId,
 };
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{
@@ -48,16 +50,18 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_ESCAPE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DispatchMessageW,
+    CS_HREDRAW, CS_VREDRAW, CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW,
     EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_NAMECHANGE, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GetClassNameW, GetForegroundWindow,
-    GetMessageW, GetWindowRect, HTTRANSPARENT, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE,
-    MSG, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SetTimer, TranslateMessage,
-    WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CAPTURECHANGED, WM_CLOSE,
-    WM_DISPLAYCHANGE, WM_DRAWITEM, WM_ENDSESSION, WM_HOTKEY, WM_INITMENUPOPUP, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MEASUREITEM, WM_MENUCHAR, WM_MOUSEACTIVATE,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE,
-    WM_TIMER, WNDCLASSEXW, WS_POPUP,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GetAncestor, GetClassNameW,
+    GetForegroundWindow, GetMessageW, GetWindowRect, GetWindowThreadProcessId, HC_ACTION,
+    HTTRANSPARENT, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE, MSG, MSLLHOOKSTRUCT,
+    PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SetTimer,
+    TranslateMessage, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP,
+    WM_CAPTURECHANGED, WM_CLOSE, WM_DISPLAYCHANGE, WM_DRAWITEM, WM_ENDSESSION, WM_HOTKEY,
+    WM_INITMENUPOPUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MEASUREITEM,
+    WM_MENUCHAR, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER, WM_XBUTTONDOWN, WNDCLASSEXW, WS_POPUP,
+    WindowFromPoint,
 };
 use windows_core::w;
 
@@ -97,6 +101,10 @@ thread_local! {
 
 const TIMER_PROGRAMS: usize = 1;
 const TIMER_FOREGROUND: usize = 2;
+/// Timer ids from here up belong to `Host::set_timer`.
+pub(crate) const FIRST_APP_TIMER: usize = 0x1000;
+/// Posted by the mouse hook: a click outside Lume.
+const WM_OUTSIDE_CLICK: u32 = WM_APP + 3;
 
 fn queue(m: Msg) {
     QUEUE.with(|q| q.borrow_mut().push_back(m));
@@ -452,10 +460,12 @@ unsafe extern "system" fn host_proc(
             match wparam.0 {
                 TIMER_PROGRAMS => queue(Msg::Programs),
                 TIMER_FOREGROUND => queue(Msg::Foreground),
+                id if id >= FIRST_APP_TIMER => post(Event::Timer(TimerId(id as u32))),
                 _ => {}
             }
         }
         WM_HOTKEY => post(Event::Hotkey(HotkeyId(wparam.0 as u32))),
+        WM_OUTSIDE_CLICK => post(Event::OutsideClick),
         WM_SETTINGCHANGE => match wparam.0 as u32 {
             0x14 => queue(Msg::Backdrop), // SPI_SETDESKWALLPAPER
             0x2F => queue(Msg::Monitors), // SPI_SETWORKAREA
@@ -485,6 +495,38 @@ unsafe extern "system" fn surface_proc(
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
+}
+
+/// `WH_MOUSE_LL` callback while a summoned dock waits for a click
+/// elsewhere. A press on any window of this process (surfaces, menus)
+/// counts as inside. Runs on the UI thread between messages and only posts.
+pub(crate) unsafe extern "system" fn outside_click_hook(
+    code: i32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let press = matches!(
+        wparam.0 as u32,
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN
+    );
+    if code == HC_ACTION as i32 && press {
+        // SAFETY: for HC_ACTION, lparam points at an MSLLHOOKSTRUCT.
+        let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
+        let root = unsafe { GetAncestor(WindowFromPoint(info.pt), GA_ROOT) };
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(root, Some(&mut pid)) };
+        if root.is_invalid() || pid != unsafe { GetCurrentProcessId() } {
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(OWNER.get() as _)),
+                    WM_OUTSIDE_CLICK,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        }
+    }
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
 fn signed(lparam: LPARAM) -> (i32, i32) {
@@ -574,8 +616,13 @@ unsafe extern "system" fn input_proc(
             send(PointerEvent::Leave, x, y);
         }
         WM_MOUSEWHEEL => {
+            // Wheel messages carry screen coordinates.
+            let mut p = POINT { x, y };
+            unsafe {
+                let _ = ScreenToClient(hwnd, &mut p);
+            }
             let delta = f32::from((wparam.0 >> 16) as u16 as i16) / 120.0;
-            send(PointerEvent::Scroll { dx: 0.0, dy: delta }, x, y);
+            send(PointerEvent::Scroll { dx: 0.0, dy: delta }, p.x, p.y);
         }
         _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }

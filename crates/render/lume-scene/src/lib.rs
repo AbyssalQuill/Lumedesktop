@@ -216,6 +216,16 @@ pub enum Op {
         text: String,
         style: TextStyle,
     },
+    /// A live picture of another program's window, kept current by the
+    /// system compositor and drawn above everything else in the scene.
+    /// `window` is the platform's window handle (`lume_platform::WindowId`).
+    /// The caller fits `rect` to the window's aspect; `opacity` applies on
+    /// its own, since `PushOpacity` cannot reach compositor content.
+    Thumbnail {
+        rect: Rect,
+        window: u64,
+        opacity: f32,
+    },
     /// Multiplies the alpha of everything until the matching `PopOpacity`.
     PushOpacity(f32),
     PopOpacity,

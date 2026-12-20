@@ -5,9 +5,11 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use lume_geometry::Size;
 use lume_platform::{Apps, PlatformError, Program, TargetInfo, WindowId};
 use lume_scene::ImageId;
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, IsHungAppWindow, IsIconic, IsWindow, PostMessageW, SC_MINIMIZE, SW_MINIMIZE,
     SW_RESTORE, SetForegroundWindow, ShowWindowAsync, SwitchToThisWindow, WM_CLOSE, WM_SYSCOMMAND,
@@ -171,5 +173,22 @@ impl Apps for WinApps {
                 let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
             }
         }
+    }
+
+    fn window_size(&self, window: WindowId) -> Option<Size> {
+        let hwnd = self.hwnd(window)?;
+        // The visible frame, without the invisible resize borders.
+        let mut r = RECT::default();
+        unsafe {
+            DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                std::ptr::from_mut(&mut r).cast(),
+                size_of::<RECT>() as u32,
+            )
+            .ok()?;
+        }
+        let size = Size::new((r.right - r.left) as f32, (r.bottom - r.top) as f32);
+        (!size.is_empty()).then_some(size)
     }
 }

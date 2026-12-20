@@ -99,6 +99,29 @@ impl Rig {
         self.dock.icon_rect(i).center()
     }
 
+    /// Delivers every pending timer, soonest first.
+    fn fire_timers(&mut self) {
+        for id in self.host.take_timers() {
+            self.send(&Event::Timer(id));
+        }
+    }
+
+    fn preview(&mut self, at: Point, event: PointerEvent) {
+        let surface = self.host.surface("dock-preview").unwrap().0;
+        self.send(&Event::Pointer {
+            surface,
+            position: at,
+            event,
+            modifiers: Modifiers::default(),
+        });
+    }
+
+    fn preview_visible(&self) -> bool {
+        self.host
+            .surface("dock-preview")
+            .is_some_and(|(_, s)| s.visible)
+    }
+
     fn click(&mut self, at: Point) {
         self.pointer(at, PointerEvent::Move);
         self.pointer(at, PointerEvent::Down(Button::Primary));
@@ -123,7 +146,7 @@ fn program(exe: &str, windows: u64, foreground: bool) -> Program {
         windows: (1..=windows)
             .map(|n| AppWindow {
                 id: WindowId(n),
-                title: String::new(),
+                title: format!("Window {n}"),
                 minimized: false,
             })
             .collect(),
@@ -378,4 +401,117 @@ fn reads_old_files_with_unknown_keys() {
     )
     .unwrap();
     assert!(prefs.enabled);
+}
+
+fn card_center(n: usize) -> Point {
+    use crate::preview::{CARD, CARD_GAP};
+    Point::new(
+        n as f32 * (CARD.width + CARD_GAP) + CARD.width / 2.0,
+        CARD.height / 2.0,
+    )
+}
+
+fn thumbnails(rig: &Rig) -> Vec<u64> {
+    let (_, s) = rig.host.surface("dock-preview").unwrap();
+    s.scene
+        .as_ref()
+        .unwrap()
+        .ops()
+        .iter()
+        .filter_map(|op| match op {
+            lume_scene::Op::Thumbnail { window, .. } => Some(*window),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn hovering_a_running_app_opens_its_window_gallery() {
+    let mut rig = Rig::new(&[], vec![program(r"C:\B\Code.exe", 3, false)]);
+    let code = rig.index(Kind::Running, "Code");
+    let at = rig.center(code);
+    rig.pointer(at, PointerEvent::Move);
+    assert!(rig.settle(3.0));
+    assert_eq!(rig.host.timers.values().copied().collect::<Vec<_>>(), [0.5]);
+    assert!(
+        rig.host.surface("dock-preview").is_none(),
+        "nothing before the delay"
+    );
+    rig.fire_timers();
+    assert!(rig.preview_visible());
+    assert!(rig.settle(1.0), "the opening slide ends");
+    assert_eq!(thumbnails(&rig), [1, 2, 3]);
+    let (_, s) = rig.host.surface("dock-preview").unwrap();
+    assert!(
+        s.spec.bounds.bottom()
+            <= rig
+                .dock
+                .frame
+                .to_screen(rig.dock.frame.rect(rig.dock.plate_rect()))
+                .y()
+    );
+    // No hover label while the gallery is open.
+    let label = rig
+        .dock
+        .scene()
+        .ops()
+        .iter()
+        .any(|op| matches!(op, lume_scene::Op::Text { text, .. } if text == "Code"));
+    assert!(!label);
+
+    rig.preview(card_center(1), PointerEvent::Move);
+    rig.preview(card_center(1), PointerEvent::Down(Button::Primary));
+    rig.preview(card_center(1), PointerEvent::Up(Button::Primary));
+    assert_eq!(rig.host.apps.calls, [AppCall::Focus(WindowId(2))]);
+    assert!(
+        !rig.preview_visible(),
+        "choosing a window closes the gallery"
+    );
+}
+
+#[test]
+fn the_gallery_waits_while_the_pointer_crosses_over() {
+    let mut rig = Rig::new(&[], vec![program(r"C:\B\Code.exe", 2, false)]);
+    let at = rig.center(rig.index(Kind::Running, "Code"));
+    rig.pointer(at, PointerEvent::Move);
+    rig.settle(3.0);
+    rig.fire_timers();
+    rig.settle(1.0);
+
+    rig.pointer(at, PointerEvent::Leave);
+    rig.settle(1.0);
+    assert_eq!(rig.host.timers.len(), 1, "leave grace armed");
+    rig.preview(card_center(0), PointerEvent::Move);
+    assert!(rig.host.timers.is_empty(), "entering the gallery keeps it");
+    assert!(rig.preview_visible());
+
+    rig.preview(card_center(0), PointerEvent::Leave);
+    rig.fire_timers();
+    assert!(!rig.preview_visible(), "gone after the grace period");
+}
+
+#[test]
+fn pinned_apps_without_windows_open_no_gallery() {
+    let mut rig = Rig::new(&[r"C:\A\Mail.lnk"], vec![]);
+    let at = rig.center(rig.index(Kind::Pinned, "Mail"));
+    rig.pointer(at, PointerEvent::Move);
+    rig.settle(3.0);
+    assert!(rig.host.timers.is_empty());
+}
+
+#[test]
+fn summoning_raises_the_dock_over_fullscreen_apps() {
+    let mut rig = Rig::new(&[r"C:\A\Mail.lnk"], vec![]);
+    let monitor = rig.host.monitors[0].id;
+    rig.send(&Event::Fullscreen {
+        monitor,
+        active: true,
+    });
+    assert!(!rig.host.surface("dock").unwrap().1.visible);
+    rig.dock.set_summoned(&mut rig.host, true);
+    let (_, s) = rig.host.surface("dock").unwrap();
+    assert!(s.visible && s.spec.layer == lume_platform::Layer::Overlay);
+    rig.dock.set_summoned(&mut rig.host, false);
+    let (_, s) = rig.host.surface("dock").unwrap();
+    assert!(!s.visible && s.spec.layer == lume_platform::Layer::Desktop);
 }

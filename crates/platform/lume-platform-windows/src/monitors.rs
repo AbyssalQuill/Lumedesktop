@@ -96,3 +96,14 @@ pub fn to_physical(displays: &[Display], r: Rect) -> (Rect, f32) {
         k,
     )
 }
+
+/// Physical screen point → logical point, by the display it is on.
+pub fn to_logical_point(displays: &[Display], x: i32, y: i32) -> lume_geometry::Point {
+    let (px, py) = (x as f32, y as f32);
+    let k = displays
+        .iter()
+        .find(|d| d.physical.contains(lume_geometry::Point::new(px, py)))
+        .or_else(|| displays.iter().find(|d| d.info.primary))
+        .map_or(1.0, |d| d.info.scale.0);
+    lume_geometry::Point::new(px / k, py / k)
+}

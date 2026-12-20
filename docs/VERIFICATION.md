@@ -6,15 +6,17 @@ What has been checked, and how. Updated with every milestone.
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | 43 tests pass (geometry, motion, config, scene, icons, dock, shell) |
+| `cargo test --workspace` | 52 tests pass (geometry, motion, config, scene, icons, dock, shell) |
 | `cargo clippy --workspace --all-targets` (pedantic) | clean |
 | `cargo clippy --workspace --target x86_64-pc-windows-msvc` | clean, including the Windows backend and `lume.exe` |
-| `lume-dock-preview` | renders the dock at rest and hovered, on dark and light backdrops (`docs/images/`) |
+| `lume-dock-preview` | renders the dock at rest and hovered, on dark and light backdrops, and the window gallery (`docs/images/`) |
 
 The dock's behavior tests drive it through the headless host: hover and
 magnification, idle after settling, clicks (launch, minimize, cycle),
 drag-to-reorder and drag-off, file drops (open with, pin, recycle),
-context menus, and the light/dark glyph switch.
+context menus, the light/dark glyph switch, the window gallery (delay,
+crossing the gap, choosing a window), summoning over a fullscreen app, and
+in the shell one dock per monitor and the summon shortcut.
 
 ## Not verified yet
 
@@ -28,7 +30,10 @@ every Win32/COM signature, but not behavior. Untested on a real machine:
 - program list, window activation, launching, recycling;
 - context menus with Explorer's items, Start, Win+X, tray overflow;
 - z-order above the desktop, fullscreen hiding;
-- frame pacing, idle CPU and memory.
+- frame pacing, idle CPU and memory;
+- DWM window thumbnails drawn onto a DirectComposition window (documented
+  for any top-level window, but not tried with this window style);
+- the outside-click mouse hook and wheel paging in the gallery.
 
 Known gaps, by design for now:
 

@@ -30,10 +30,20 @@ fn main() {
         ("light", 0.9, Color::rgb(0xe9, 0xed, 0xf2)),
     ] {
         let (mut dock, mut host) = sample(luminance);
-        write(&out.join(format!("dock-{name}")), &dock, wallpaper);
+        write(&out.join(format!("dock-{name}")), dock.scene(), wallpaper);
         hover(&mut dock, &mut host, "Mail");
-        write(&out.join(format!("dock-{name}-hover")), &dock, wallpaper);
+        write(&out.join(format!("dock-{name}-hover")), dock.scene(), wallpaper);
     }
+    // The window gallery over a running app.
+    let (mut dock, mut host) = sample(0.2);
+    hover(&mut dock, &mut host, "Browser");
+    for id in host.take_timers() {
+        dock.event(&mut host, &Event::Timer(id));
+    }
+    settle(&mut dock, &mut host);
+    let (_, gallery) = host.surface("dock-preview").expect("gallery");
+    let scene = gallery.scene.clone().expect("gallery scene");
+    write(&out.join("dock-gallery"), &scene, Color::rgb(0x2b, 0x3a, 0x4a));
     println!("wrote previews to {}", out.display());
 }
 
@@ -54,8 +64,12 @@ fn sample(luminance: f32) -> (Dock, HeadlessHost) {
         );
     }
     host.apps.programs = vec![
-        program(r"C:\Apps\Browser\Browser.exe", "Browser", true),
-        program(r"C:\Apps\Terminal\Terminal.exe", "Terminal", false),
+        program(
+            r"C:\Apps\Browser\Browser.exe",
+            &["Lume 重构方案", "Rust 文档", "Pull request #1"],
+            true,
+        ),
+        program(r"C:\Apps\Terminal\Terminal.exe", &["Terminal"], false),
     ];
     let prefs = Preferences {
         enabled: true,
@@ -76,15 +90,20 @@ fn sample(luminance: f32) -> (Dock, HeadlessHost) {
     (dock, host)
 }
 
-fn program(exe: &str, name: &str, foreground: bool) -> Program {
+fn program(exe: &str, titles: &[&str], foreground: bool) -> Program {
+    let name = exe.rsplit('\\').next().unwrap_or(exe).trim_end_matches(".exe");
     Program {
         exe: exe.into(),
         name: name.into(),
-        windows: vec![AppWindow {
-            id: WindowId(1),
-            title: name.into(),
-            minimized: false,
-        }],
+        windows: titles
+            .iter()
+            .zip(1u64..)
+            .map(|(title, n)| AppWindow {
+                id: WindowId(n + exe.len() as u64 * 100),
+                title: (*title).into(),
+                minimized: false,
+            })
+            .collect(),
         foreground,
     }
 }
@@ -96,8 +115,6 @@ fn hover(dock: &mut Dock, host: &mut HeadlessHost, name: &str) {
         .iter()
         .position(|i| i.kind == Kind::Pinned && i.name == name)
         .expect("item");
-    let scene = dock.scene().clone();
-    let _ = scene;
     let at = icon_center(dock, i);
     dock.event(
         host,
@@ -108,6 +125,10 @@ fn hover(dock: &mut Dock, host: &mut HeadlessHost, name: &str) {
             modifiers: Modifiers::default(),
         },
     );
+    settle(dock, host);
+}
+
+fn settle(dock: &mut Dock, host: &mut HeadlessHost) {
     let mut t = 0.0;
     while host.take_frame_request() && t < 3.0 {
         t += 1.0 / 60.0;
@@ -140,8 +161,8 @@ fn plate_length(dock: &Dock) -> f32 {
     )
 }
 
-fn write(base: &Path, dock: &Dock, wallpaper: Color) {
-    let svg = lume_scene::svg::to_svg(dock.scene(), &lume_icons::inner, Some(wallpaper));
+fn write(base: &Path, scene: &lume_scene::Scene, wallpaper: Color) {
+    let svg = lume_scene::svg::to_svg(scene, &lume_icons::inner, Some(wallpaper));
     std::fs::write(base.with_extension("svg"), &svg).expect("write svg");
     let mut options = resvg::usvg::Options::default();
     options.fontdb_mut().load_system_fonts();

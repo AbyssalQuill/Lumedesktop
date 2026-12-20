@@ -18,6 +18,7 @@ use lume_scene::{ImageId, Scene};
 use crate::items::{self, Item, Kind, Sources, is_launchable};
 use crate::metrics::{self as m, Frame, Placement};
 use crate::prefs::{Preferences, path_key};
+use crate::preview::Gallery;
 
 /// A timer value meaning "starts at the next frame": `now` is only current
 /// inside frames, and the clock may have been idle for minutes.
@@ -143,7 +144,7 @@ pub struct Dock {
     running_order: Vec<String>,
     pub(crate) frame: Frame,
     pub(crate) monitor_scale: f32,
-    monitor: Option<Monitor>,
+    pub(crate) monitor: Option<Monitor>,
     pub(crate) surface: Option<SurfaceId>,
     pub(crate) ghost: Option<SurfaceId>,
     pub(crate) hover: bool,
@@ -162,7 +163,16 @@ pub struct Dock {
     pub(crate) now: f64,
     last_frame: Option<f64>,
     pub(crate) motion_pref: Motion,
+    /// Hidden by a fullscreen app on this monitor.
+    fullscreen: bool,
+    /// Raised above all windows by the summon shortcut.
+    summoned: bool,
     pub(crate) visible: bool,
+    pub(crate) gallery: Gallery,
+    /// This dock showed the open context menu (several docks share a token).
+    pub(crate) menu_open: bool,
+    /// A frame was asked for; frames meant for other docks are skipped.
+    frame_pending: bool,
     stale: bool,
     started: bool,
     lume_open: bool,
@@ -208,7 +218,12 @@ impl Dock {
             now: 0.0,
             last_frame: None,
             motion_pref: Motion::Full,
+            fullscreen: false,
+            summoned: false,
             visible: true,
+            gallery: Gallery::default(),
+            menu_open: false,
+            frame_pending: false,
             stale: false,
             started: false,
             lume_open: false,
@@ -245,6 +260,52 @@ impl Dock {
         self.rebuild(host);
         self.sample_backdrop(host);
         self.kick(host);
+    }
+
+    /// The monitor this dock sits on.
+    pub fn monitor(&self) -> Option<&Monitor> {
+        self.monitor.as_ref()
+    }
+
+    pub fn is_summoned(&self) -> bool {
+        self.summoned
+    }
+
+    /// Raises the dock above every window, fullscreen apps included, or
+    /// puts it back on the desktop layer (the summon shortcut).
+    pub fn set_summoned(&mut self, host: &mut dyn Host, on: bool) {
+        if self.summoned == on {
+            return;
+        }
+        self.summoned = on;
+        if let Some(s) = self.surface {
+            host.set_layer(s, if on { Layer::Overlay } else { Layer::Desktop });
+        }
+        self.update_visibility(host);
+    }
+
+    /// Removes the dock's surfaces (its monitor went away or the dock was
+    /// switched off).
+    pub fn close(&mut self, host: &mut dyn Host) {
+        self.cancel(host);
+        self.gallery.destroy(host);
+        if let Some(s) = self.surface.take() {
+            host.destroy_surface(s);
+        }
+    }
+
+    fn update_visibility(&mut self, host: &mut dyn Host) {
+        let visible = !self.fullscreen || self.summoned;
+        if visible == self.visible {
+            return;
+        }
+        self.visible = visible;
+        if let Some(s) = self.surface {
+            host.set_visible(s, visible);
+        }
+        if !visible {
+            self.cancel(host);
+        }
     }
 
     /// Lume's manager window opened or closed (running dot on the Lume item).
@@ -644,6 +705,9 @@ impl Dock {
     }
 
     fn tick(&mut self, host: &mut dyn Host, time: f64) {
+        if !std::mem::take(&mut self.frame_pending) {
+            return;
+        }
         if let Some(last) = self.last_frame {
             if time - last < m::MIN_FRAME {
                 self.request_frame(host);
@@ -656,8 +720,10 @@ impl Dock {
         self.last_frame = Some(time);
         self.now = time;
         self.spring_load(host);
-        let moving = self.step(dt);
+        let mut moving = self.step(dt);
         self.present(host);
+        self.sync_preview(host);
+        moving |= self.preview_frame(host);
         if moving {
             self.request_frame(host);
         } else {
@@ -665,14 +731,15 @@ impl Dock {
         }
     }
 
-    fn request_frame(&self, host: &mut dyn Host) {
+    fn request_frame(&mut self, host: &mut dyn Host) {
         if let Some(s) = self.surface {
+            self.frame_pending = true;
             host.request_frame(s);
         }
     }
 
     /// Starts the frame clock after input.
-    fn kick(&mut self, host: &mut dyn Host) {
+    pub(crate) fn kick(&mut self, host: &mut dyn Host) {
         self.request_frame(host);
     }
 
@@ -737,6 +804,7 @@ impl Dock {
                 self.drag_move(host, p);
             }
             PointerEvent::Down(button) => {
+                self.hide_preview(host);
                 self.leave_at = None;
                 self.track_hover(p);
                 self.press = Some(Press {
@@ -1085,6 +1153,7 @@ impl Dock {
     }
 
     fn cancel(&mut self, host: &mut dyn Host) {
+        self.hide_preview(host);
         self.press = None;
         if self.drag.take().is_some() {
             if let Some(g) = self.ghost.take() {
@@ -1292,6 +1361,15 @@ impl App for Dock {
                 self.on_pointer(host, *position, *event, *modifiers);
                 self.kick(host);
             }
+            Event::Pointer {
+                surface,
+                position,
+                event,
+                ..
+            } if Some(*surface) == self.gallery.surface() => {
+                self.preview_pointer(host, *position, *event);
+            }
+            Event::Timer(id) if self.gallery.owns(*id) => self.preview_timer(host, *id),
             Event::Drop { surface, event } if Some(*surface) == self.surface => {
                 self.on_drop(host, event);
                 self.kick(host);
@@ -1299,9 +1377,11 @@ impl App for Dock {
             Event::Frame { time } => self.tick(host, *time),
             Event::AppsChanged => {
                 self.rebuild(host);
+                self.refresh_preview(host);
                 self.kick(host);
             }
             Event::MonitorsChanged => {
+                self.hide_preview(host);
                 self.place(host);
                 self.sample_backdrop(host);
                 self.kick(host);
@@ -1317,15 +1397,11 @@ impl App for Dock {
             Event::Fullscreen { monitor, active }
                 if self.monitor.as_ref().is_some_and(|mon| mon.id == *monitor) =>
             {
-                self.visible = !active;
-                if let Some(s) = self.surface {
-                    host.set_visible(s, self.visible);
-                }
-                if !self.visible {
-                    self.cancel(host);
-                }
+                self.fullscreen = *active;
+                self.update_visibility(host);
             }
-            Event::Menu { token, item } if *token == crate::menu::TOKEN => {
+            Event::Menu { token, item } if *token == crate::menu::TOKEN && self.menu_open => {
+                self.menu_open = false;
                 if let Some(id) = item {
                     self.command(host, *id);
                 }

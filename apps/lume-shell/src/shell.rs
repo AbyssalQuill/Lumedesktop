@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use lume_config::Loaded;
 use lume_dock::{Dock, DockConfig, DockRequest, Preferences};
-use lume_platform::{App, Event, Host};
+use lume_platform::{App, Event, Host, HotkeyId, Monitor};
 
 /// Where settings live: `%LOCALAPPDATA%\Lume`, the original's data root, so
 /// an existing install keeps its dock.
@@ -16,9 +16,35 @@ pub fn data_dir() -> PathBuf {
         .join("Lume")
 }
 
+/// The monitors that get a dock (`screen`: −1 primary, 0 every monitor,
+/// n > 0 the one in `screenIdentity`, else the primary).
+pub fn dock_monitors(prefs: &Preferences, monitors: &[Monitor]) -> Vec<String> {
+    let primary = || {
+        monitors
+            .iter()
+            .find(|m| m.primary)
+            .or(monitors.first())
+            .map(|m| m.identity.clone())
+    };
+    match prefs.screen {
+        0 => monitors.iter().map(|m| m.identity.clone()).collect(),
+        n if n > 0 => monitors
+            .iter()
+            .find(|m| m.identity == prefs.screen_identity)
+            .map(|m| m.identity.clone())
+            .or_else(primary)
+            .into_iter()
+            .collect(),
+        _ => primary().into_iter().collect(),
+    }
+}
+
 #[derive(Debug)]
 pub struct Shell {
-    dock: Option<Dock>,
+    prefs: Preferences,
+    /// One dock per monitor, all sharing `prefs`.
+    docks: Vec<Dock>,
+    summon: Option<HotkeyId>,
     prefs_path: PathBuf,
     lume_exe: PathBuf,
 }
@@ -26,27 +52,127 @@ pub struct Shell {
 impl Shell {
     pub fn new(data_dir: &std::path::Path, lume_exe: PathBuf) -> Self {
         Self {
-            dock: None,
+            prefs: Preferences::default(),
+            docks: Vec::new(),
+            summon: None,
             prefs_path: data_dir.join("dock-preferences.json"),
             lume_exe,
         }
     }
 
-    fn handle(&mut self, host: &mut dyn Host, requests: Vec<DockRequest>) {
+    #[cfg(test)]
+    pub fn docks(&self) -> &[Dock] {
+        &self.docks
+    }
+
+    /// Makes the set of docks match the monitors and settings: keeps docks
+    /// that stay, closes the rest, starts new ones.
+    fn arrange(&mut self, host: &mut dyn Host) {
+        let wanted = if self.prefs.enabled {
+            dock_monitors(&self.prefs, &host.monitors())
+        } else {
+            Vec::new()
+        };
+        let mut kept = Vec::with_capacity(wanted.len());
+        for mut dock in self.docks.drain(..) {
+            let on = dock.monitor().map(|m| m.identity.clone());
+            if on.as_ref().is_some_and(|id| wanted.contains(id)) {
+                kept.push(dock);
+            } else {
+                dock.close(host);
+            }
+        }
+        for identity in wanted {
+            if kept
+                .iter()
+                .any(|d| d.monitor().is_some_and(|m| m.identity == identity))
+            {
+                continue;
+            }
+            let mut dock = Dock::new(
+                self.prefs.clone(),
+                DockConfig {
+                    lume_exe: self.lume_exe.clone(),
+                    monitor: Some(identity),
+                },
+            );
+            dock.start(host);
+            kept.push(dock);
+        }
+        self.docks = kept;
+    }
+
+    /// Registers the summon shortcut from the settings (or drops it).
+    fn register_summon(&mut self, host: &mut dyn Host) {
+        if let Some(id) = self.summon.take() {
+            host.unregister_hotkey(id);
+        }
+        if let Some(hotkey) = self.prefs.summon_hotkey() {
+            match host.register_hotkey(hotkey) {
+                Ok(id) => self.summon = Some(id),
+                Err(e) => eprintln!("[lume] summon shortcut unavailable: {e}"),
+            }
+        }
+    }
+
+    /// The summon shortcut: raise the dock under the pointer, or put a
+    /// raised dock back.
+    fn toggle_summon(&mut self, host: &mut dyn Host) {
+        if self.docks.iter().any(Dock::is_summoned) {
+            self.end_summon(host);
+            return;
+        }
+        let cursor = host.cursor();
+        let index = cursor
+            .and_then(|p| {
+                self.docks
+                    .iter()
+                    .position(|d| d.monitor().is_some_and(|m| m.bounds.contains(p)))
+            })
+            .unwrap_or(0);
+        if let Some(dock) = self.docks.get_mut(index) {
+            dock.set_summoned(host, true);
+            host.watch_outside_clicks(true);
+        }
+    }
+
+    fn end_summon(&mut self, host: &mut dyn Host) {
+        if !self.docks.iter().any(Dock::is_summoned) {
+            return;
+        }
+        for dock in &mut self.docks {
+            dock.set_summoned(host, false);
+        }
+        host.watch_outside_clicks(false);
+    }
+
+    fn handle(&mut self, host: &mut dyn Host, from: usize, requests: Vec<DockRequest>) {
         for request in requests {
             match request {
                 DockRequest::PrefsChanged => {
-                    let Some(dock) = &self.dock else { continue };
-                    let prefs = dock.prefs().clone();
-                    if let Err(e) = lume_config::save(&self.prefs_path, &prefs) {
+                    let Some(dock) = self.docks.get(from) else {
+                        continue;
+                    };
+                    self.prefs = dock.prefs().clone();
+                    if let Err(e) = lume_config::save(&self.prefs_path, &self.prefs) {
                         eprintln!("[lume] saving dock settings failed: {e}");
                     }
-                    if !prefs.enabled {
-                        // "关闭 Dock": nothing else runs yet, so the shell ends.
-                        self.dock = None;
-                        host.quit();
+                    for (n, other) in self.docks.iter_mut().enumerate() {
+                        if n != from {
+                            other.set_prefs(host, self.prefs.clone());
+                        }
                     }
+                    self.register_summon(host);
+                    if !self.prefs.enabled {
+                        // "关闭 Dock": nothing else runs yet, so the shell ends.
+                        self.end_summon(host);
+                        self.arrange(host);
+                        host.quit();
+                        return;
+                    }
+                    self.arrange(host);
                 }
+                DockRequest::HideOverlays => self.end_summon(host),
                 // Launchpad, collections, control center and the manager
                 // window are later roadmap steps.
                 other => eprintln!("[lume] not available yet: {other:?}"),
@@ -57,7 +183,7 @@ impl Shell {
 
 impl App for Shell {
     fn start(&mut self, host: &mut dyn Host) {
-        let mut prefs = match lume_config::load::<Preferences>(&self.prefs_path) {
+        let prefs = match lume_config::load::<Preferences>(&self.prefs_path) {
             // First run: the dock is what this build is for, so turn it on.
             Loaded::Fresh => Preferences {
                 enabled: true,
@@ -80,28 +206,35 @@ impl App for Shell {
             host.quit();
             return;
         }
-        prefs.enabled = true;
-        let mut dock = Dock::new(
-            prefs,
-            DockConfig {
-                lume_exe: self.lume_exe.clone(),
-                monitor: None,
-            },
-        );
-        dock.start(host);
-        self.dock = Some(dock);
+        self.prefs = prefs.normalized();
+        self.arrange(host);
+        self.register_summon(host);
     }
 
     fn event(&mut self, host: &mut dyn Host, event: &Event) {
-        if let Some(dock) = &mut self.dock {
-            dock.event(host, event);
-            let requests = dock.take_requests();
-            self.handle(host, requests);
-        }
-        if *event == Event::Exit {
-            if let Some(dock) = &self.dock {
-                let _ = lume_config::save(&self.prefs_path, dock.prefs());
+        match event {
+            Event::Hotkey(id) if Some(*id) == self.summon => {
+                self.toggle_summon(host);
+                return;
             }
+            Event::OutsideClick => {
+                self.end_summon(host);
+                return;
+            }
+            Event::MonitorsChanged => self.arrange(host),
+            _ => {}
+        }
+        let mut n = 0;
+        while n < self.docks.len() {
+            self.docks[n].event(host, event);
+            let requests = self.docks[n].take_requests();
+            if !requests.is_empty() {
+                self.handle(host, n, requests);
+            }
+            n += 1;
+        }
+        if *event == Event::Exit && self.prefs.enabled {
+            let _ = lume_config::save(&self.prefs_path, &self.prefs);
         }
     }
 }
@@ -109,16 +242,118 @@ impl App for Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lume_geometry::{Point, Rect, Scale};
     use lume_platform::headless::HeadlessHost;
+    use lume_platform::{Layer, MonitorId};
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lume-shell-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn two_monitors() -> HeadlessHost {
+        let mut host = HeadlessHost::new();
+        host.monitors.push(Monitor {
+            id: MonitorId(2),
+            identity: "headless-2".into(),
+            bounds: Rect::new(1920.0, 0.0, 1280.0, 1024.0),
+            work_area: Rect::new(1920.0, 0.0, 1280.0, 1024.0),
+            scale: Scale(1.25),
+            primary: false,
+        });
+        host
+    }
+
+    fn write(dir: &std::path::Path, prefs: &Preferences) {
+        std::fs::create_dir_all(dir).unwrap();
+        lume_config::save(&dir.join("dock-preferences.json"), prefs).unwrap();
+    }
+
+    fn docks_on_screen(host: &HeadlessHost) -> usize {
+        host.surfaces
+            .values()
+            .filter(|s| s.spec.name == "dock")
+            .count()
+    }
 
     #[test]
     fn first_run_shows_the_dock() {
-        let dir = std::env::temp_dir().join(format!("lume-shell-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = temp("first");
         let mut host = HeadlessHost::new();
         let mut shell = Shell::new(&dir, "lume.exe".into());
         shell.start(&mut host);
         assert!(host.surface("dock").is_some_and(|(_, s)| s.visible));
         assert!(!host.quit);
+    }
+
+    #[test]
+    fn every_monitor_gets_a_dock_and_follows_unplugging() {
+        let dir = temp("monitors");
+        write(
+            &dir,
+            &Preferences {
+                enabled: true,
+                screen: 0,
+                ..Preferences::default()
+            },
+        );
+        let mut host = two_monitors();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+        assert_eq!((shell.docks().len(), docks_on_screen(&host)), (2, 2));
+        host.monitors.pop();
+        shell.event(&mut host, &Event::MonitorsChanged);
+        assert_eq!((shell.docks().len(), docks_on_screen(&host)), (1, 1));
+    }
+
+    #[test]
+    fn a_chosen_monitor_falls_back_to_the_primary() {
+        let monitors = two_monitors().monitors;
+        let mut prefs = Preferences {
+            screen: 2,
+            screen_identity: "headless-2".into(),
+            ..Preferences::default()
+        };
+        assert_eq!(dock_monitors(&prefs, &monitors), ["headless-2"]);
+        prefs.screen_identity = "unplugged".into();
+        assert_eq!(dock_monitors(&prefs, &monitors), ["headless-1"]);
+        prefs.screen = -1;
+        assert_eq!(dock_monitors(&prefs, &monitors), ["headless-1"]);
+    }
+
+    #[test]
+    fn the_shortcut_summons_the_dock_under_the_pointer() {
+        let dir = temp("summon");
+        write(
+            &dir,
+            &Preferences {
+                enabled: true,
+                screen: 0,
+                summon_enabled: true,
+                ..Preferences::default()
+            },
+        );
+        let mut host = two_monitors();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+        assert_eq!(host.hotkeys.len(), 1, "Win+Insert registered");
+        assert!(host.hotkeys[0].modifiers.win && host.hotkeys[0].key == 45);
+
+        host.cursor = Some(Point::new(2500.0, 500.0));
+        let id = shell.summon.unwrap();
+        shell.event(&mut host, &Event::Hotkey(id));
+        assert!(!shell.docks()[0].is_summoned() && shell.docks()[1].is_summoned());
+        assert!(host.watching_outside_clicks);
+        let raised = host
+            .surfaces
+            .values()
+            .filter(|s| s.spec.layer == Layer::Overlay)
+            .count();
+        assert_eq!(raised, 1);
+
+        shell.event(&mut host, &Event::OutsideClick);
+        assert!(shell.docks().iter().all(|d| !d.is_summoned()));
+        assert!(!host.watching_outside_clicks);
     }
 }

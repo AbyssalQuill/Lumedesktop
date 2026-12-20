@@ -495,6 +495,8 @@ impl Gfx {
                 unsafe { dc.PushLayer(&params, None) };
                 *layers += 1;
             }
+            // Drawn by DWM over the surface (`Surface::sync_thumbnails`).
+            Op::Thumbnail { .. } => {}
             Op::PopOpacity => {
                 if *layers > 0 {
                     unsafe { dc.PopLayer() };

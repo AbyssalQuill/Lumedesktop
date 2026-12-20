@@ -116,3 +116,34 @@ hung or fullscreen windows cannot stall the dock or be left half-restored
 **D22. Tray overflow toggles.** Clicking the notification-area item again
 closes the overflow instead of re-raising it (#135). Opening it uses the
 original's method (the Windows 10 button, or UI Automation on Windows 11).
+
+## Dock extras
+
+**D23. Waits use timers, not frames.** The 500 ms preview delay and the
+350 ms leave grace are host timers (`Host::set_timer`), so a pointer resting
+on an icon costs nothing; frames run only while something moves.
+
+**D24. The window gallery.** Same cards, sizes, colors, 0.22 s slide and
+wheel paging as the original. Every card shows its window's title, empty
+titles read 点击打开窗口 (#57), and an open gallery follows window changes
+instead of keeping closed windows. Only the cards take input, so the gaps
+between them click through like the original's transparent pixels.
+Minimized windows show the app icon on a plain panel; the original used a
+snapshot taken by its global minimize hook, which this rewrite does not
+install (#35, #44).
+
+**D25. Summon.** The shortcut (default Win+Insert) raises the dock under the
+pointer above every window, fullscreen apps included (#139), and any click
+outside Lume puts it back. "Outside" means a window of another process, so
+Lume's menus and popups never dismiss it. The system-wide mouse hook exists
+only while the dock is raised. Edge summon (#137, #127) is not back yet; it
+returns as an option with the taskbar work.
+
+**D26. One dock per monitor.** `screen` 0 puts a dock on every monitor, all
+sharing one settings file: a change in one updates the others. Docks follow
+monitors as they come and go, and a chosen monitor that is unplugged falls
+back to the primary until it returns.
+
+**D27. Docks do not trip over each other.** A menu's choice goes only to
+the dock that opened it, and a dock skips frames another dock asked for.
+

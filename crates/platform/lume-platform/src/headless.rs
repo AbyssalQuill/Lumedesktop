@@ -6,13 +6,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use lume_geometry::{Point, Rect, Scale};
+use lume_geometry::{Point, Rect, Scale, Size};
 use lume_motion::Motion;
 use lume_scene::{ImageId, Scene};
 
 use crate::{
     Apps, DropEffect, Host, Hotkey, HotkeyId, Layer, Menu, Monitor, MonitorId, PlatformError,
-    Program, ShellCommand, SurfaceId, SurfaceSpec, TargetInfo, WindowId,
+    Program, ShellCommand, SurfaceId, SurfaceSpec, TargetInfo, TimerId, WindowId,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -33,14 +33,29 @@ pub enum AppCall {
     Close(WindowId),
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct HeadlessApps {
     pub programs: Vec<Program>,
     pub targets: BTreeMap<PathBuf, TargetInfo>,
     pub calls: Vec<AppCall>,
     /// Paths with no icon (placeholder drawn).
     pub missing_icons: Vec<PathBuf>,
+    /// Size reported for every window (`None`: no thumbnails).
+    pub window_size: Option<Size>,
     icons: BTreeMap<PathBuf, ImageId>,
+}
+
+impl Default for HeadlessApps {
+    fn default() -> Self {
+        Self {
+            programs: Vec::new(),
+            targets: BTreeMap::new(),
+            calls: Vec::new(),
+            missing_icons: Vec::new(),
+            window_size: Some(Size::new(1280.0, 800.0)),
+            icons: BTreeMap::new(),
+        }
+    }
 }
 
 impl Apps for HeadlessApps {
@@ -78,6 +93,10 @@ impl Apps for HeadlessApps {
     fn close(&mut self, window: WindowId) {
         self.calls.push(AppCall::Close(window));
     }
+
+    fn window_size(&self, _window: WindowId) -> Option<Size> {
+        self.window_size
+    }
 }
 
 /// A context menu a feature asked to show.
@@ -103,9 +122,14 @@ pub struct HeadlessHost {
     /// Luminance reported for every rect.
     pub luminance: Option<f32>,
     pub hotkeys: Vec<Hotkey>,
+    /// Pending timers and the delay each was set with.
+    pub timers: BTreeMap<TimerId, f64>,
+    pub cursor: Option<Point>,
+    pub watching_outside_clicks: bool,
     pub quit: bool,
     frame_requested: bool,
     next_surface: u32,
+    next_timer: u32,
 }
 
 impl Default for HeadlessHost {
@@ -136,15 +160,27 @@ impl HeadlessHost {
             drop_effect: None,
             luminance: Some(0.25),
             hotkeys: Vec::new(),
+            timers: BTreeMap::new(),
+            cursor: None,
+            watching_outside_clicks: false,
             quit: false,
             frame_requested: false,
             next_surface: 1,
+            next_timer: 1,
         }
     }
 
     /// Returns whether a frame was requested since the last call.
     pub fn take_frame_request(&mut self) -> bool {
         std::mem::take(&mut self.frame_requested)
+    }
+
+    /// Removes and returns the pending timers, soonest first, so a test can
+    /// deliver them as [`crate::Event::Timer`].
+    pub fn take_timers(&mut self) -> Vec<TimerId> {
+        let mut due: Vec<(TimerId, f64)> = std::mem::take(&mut self.timers).into_iter().collect();
+        due.sort_by(|a, b| a.1.total_cmp(&b.1));
+        due.into_iter().map(|(id, _)| id).collect()
     }
 
     /// The surface created with `name`.
@@ -238,6 +274,21 @@ impl Host for HeadlessHost {
         self.luminance
     }
 
+    fn set_timer(&mut self, seconds: f64) -> TimerId {
+        let id = TimerId(self.next_timer);
+        self.next_timer += 1;
+        self.timers.insert(id, seconds);
+        id
+    }
+
+    fn cancel_timer(&mut self, id: TimerId) {
+        self.timers.remove(&id);
+    }
+
+    fn cursor(&self) -> Option<Point> {
+        self.cursor
+    }
+
     fn register_hotkey(&mut self, hotkey: Hotkey) -> Result<HotkeyId, PlatformError> {
         self.hotkeys.push(hotkey);
         Ok(HotkeyId(
@@ -246,6 +297,10 @@ impl Host for HeadlessHost {
     }
 
     fn unregister_hotkey(&mut self, _id: HotkeyId) {}
+
+    fn watch_outside_clicks(&mut self, on: bool) {
+        self.watching_outside_clicks = on;
+    }
 
     fn show_menu(&mut self, surface: SurfaceId, at: Point, menu: &Menu, token: u32) {
         self.menus.push(ShownMenu {

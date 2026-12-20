@@ -296,6 +296,7 @@ version = "0.1.0"
 dependencies = [
  "lume-config",
  "lume-dock",
+ "lume-geometry",
  "lume-platform",
  "lume-platform-windows",
 ]

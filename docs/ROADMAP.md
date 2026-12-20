@@ -15,9 +15,11 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
    dock on Windows.
 4b. First run on a Windows machine: fix what breaks, measure idle CPU and
    memory, compare with the original side by side.
-5. Dock, remaining: window preview gallery, summon shortcut, one dock per
-   monitor, genie minimize targets, liquid glass and frosted materials
-   (`lume-material`, with fallbacks for #3, #13, #20, #149).
+5. ✓ (compiles, not yet run) Dock extras: window preview gallery (#57),
+   summon shortcut over fullscreen apps (#139), one dock per monitor.
+5b. Liquid glass and frosted materials (`lume-material`, with fallbacks for
+   #3, #13, #20, #149); genie minimize without a global hook (#35, #44);
+   edge summon as an option (#127, #137).
 6. Launchpad and collections popup.
 7. Control center and the notification-area integration (#41, #72, #135).
 8. Dynamic island (without remote messages; #45, #82, #87).

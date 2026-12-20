@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use lume_geometry::Edge;
+use lume_platform::{Hotkey, Modifiers};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_PINNED: usize = 32;
@@ -158,6 +159,37 @@ impl Default for Preferences {
     }
 }
 
+/// Whether `code` (modifiers·256 + virtual key; modifier bits 1 Alt,
+/// 2 Ctrl, 4 Shift, 8 Win) is a usable summon shortcut: 0, or an ordinary
+/// key with Ctrl, Alt or Win that Windows does not reserve
+/// (`core/dock/dock_model.cpp:165-178`).
+pub fn valid_summon(code: u32) -> bool {
+    if code == 0 {
+        return true;
+    }
+    if code > 4095 {
+        return false;
+    }
+    let (vk, mods) = (code % 256, code / 256);
+    let key = matches!(vk, 8 | 9 | 13 | 19 | 20 | 32 | 44..=46 | 144 | 145 | 226)
+        || (33..=40).contains(&vk)
+        || (48..=57).contains(&vk)
+        || (65..=90).contains(&vk)
+        || (96..=135).contains(&vk)
+        || (186..=192).contains(&vk)
+        || (219..=222).contains(&vk);
+    let (alt, ctrl, shift, win) = (mods & 1 != 0, mods & 2 != 0, mods & 4 != 0, mods & 8 != 0);
+    if !key || vk == 123 || !(ctrl || alt || win) {
+        return false;
+    }
+    !((vk == 9 && mods & 9 != 0)
+        || (vk == 46 && mods & 3 == 3)
+        || (vk == 76 && win)
+        || (vk == 27 && ctrl && shift)
+        || (vk == 115 && alt)
+        || (win && matches!(vk, 68 | 69 | 82)))
+}
+
 /// Case-insensitive identity of a Windows path.
 pub fn path_key(p: &Path) -> String {
     p.to_string_lossy()
@@ -167,6 +199,24 @@ pub fn path_key(p: &Path) -> String {
 }
 
 impl Preferences {
+    /// The summon shortcut, when summoning is on and a shortcut is set.
+    pub fn summon_hotkey(&self) -> Option<Hotkey> {
+        let code = self.summon_shortcut_code;
+        if !self.enabled || !self.summon_enabled || code == 0 || !valid_summon(code) {
+            return None;
+        }
+        let mods = code / 256;
+        Some(Hotkey {
+            modifiers: Modifiers {
+                alt: mods & 1 != 0,
+                ctrl: mods & 2 != 0,
+                shift: mods & 4 != 0,
+                win: mods & 8 != 0,
+            },
+            key: code % 256,
+        })
+    }
+
     /// Clamps every value into its range and drops duplicates, so the rest
     /// of the dock can trust the struct.
     #[must_use]
@@ -180,7 +230,7 @@ impl Preferences {
         if self.screen <= 0 {
             self.screen_identity.clear();
         }
-        if self.summon_shortcut_code > 4095 {
+        if !valid_summon(self.summon_shortcut_code) {
             self.summon_shortcut_code = DEFAULT_SUMMON;
         }
         self.icon_scale = self.icon_scale.clamp(50, 120);

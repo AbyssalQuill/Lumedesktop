@@ -204,6 +204,29 @@ pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -
                     escape(text)
                 );
             }
+            Op::Thumbnail {
+                rect,
+                window,
+                opacity,
+            } => {
+                // A stand-in window: title bar over a lighter body.
+                let hue = (window * 61) % 360;
+                let bar = rect.height().min(14.0);
+                let _ = write!(out, r#"<g opacity="{opacity:.3}">"#);
+                rect_el(
+                    &mut out,
+                    *rect,
+                    0.0,
+                    &format!(r#"fill="hsl({hue} 25% 88%)""#),
+                );
+                rect_el(
+                    &mut out,
+                    Rect::new(rect.x(), rect.y(), rect.width(), bar),
+                    0.0,
+                    &format!(r#"fill="hsl({hue} 30% 70%)""#),
+                );
+                out.push_str("</g>");
+            }
             Op::PushOpacity(a) => {
                 let _ = write!(out, r#"<g opacity="{a:.3}">"#);
                 depth += 1;

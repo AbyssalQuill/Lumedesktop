@@ -32,7 +32,7 @@ lumedesktop/
    │  ├─ lume-material/           液态玻璃 / 磨砂 / 亚克力材质（对应原版 LumeGlass）   ○
    │  └─ lume-webview/            WebView2 页面宿主和 JS 桥                           ○
    └─ features/                   组件层：一个组件一个 crate，互相不直接依赖
-      ├─ lume-dock/               Dock（核心已完成，预览窗、唤出、多屏待做）            ✱
+      ├─ lume-dock/               Dock（核心、窗口预览、唤出、多屏已完成；材质待做）   ✱
       ├─ lume-launchpad/          启动台                                             ○
       ├─ lume-island/             灵动岛：媒体、通知、提醒、工具                        ○
       ├─ lume-control-center/     控制中心                                           ○

@@ -136,6 +136,7 @@ impl Dock {
                 }
             }
         };
+        self.menu_open = true;
         host.show_menu(surface, at, &menu, TOKEN);
     }
 

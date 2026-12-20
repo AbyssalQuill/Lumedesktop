@@ -17,7 +17,7 @@ pub mod headless;
 
 use std::path::{Path, PathBuf};
 
-use lume_geometry::{Point, Rect, Scale};
+use lume_geometry::{Point, Rect, Scale, Size};
 use lume_motion::Motion;
 use lume_scene::{ImageId, Scene};
 
@@ -162,6 +162,11 @@ pub enum Event {
         active: bool,
     },
     Hotkey(HotkeyId),
+    /// A [`Host::set_timer`] timer ran out.
+    Timer(TimerId),
+    /// While [`Host::watch_outside_clicks`] is on: a mouse button went down
+    /// somewhere that is not a Lume window or one of its menus.
+    OutsideClick,
     /// The choice from [`Host::show_menu`] with the same token; `None` means
     /// the menu was dismissed.
     Menu {
@@ -236,6 +241,9 @@ pub trait Apps {
     fn minimize(&mut self, window: WindowId);
     /// Asks the window to close.
     fn close(&mut self, window: WindowId);
+    /// The window's current outer size, in any unit (callers use the aspect
+    /// ratio to fit a [`lume_scene::Op::Thumbnail`]). `None` if it is gone.
+    fn window_size(&self, window: WindowId) -> Option<Size>;
 }
 
 // ---- menus, hotkeys, shell ------------------------------------------------
@@ -264,6 +272,10 @@ pub struct Menu {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct HotkeyId(pub u32);
+
+/// A one-shot timer from [`Host::set_timer`]; unique for the process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TimerId(pub u32);
 
 /// A keyboard shortcut, for example Win+Insert.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -346,8 +358,21 @@ pub trait Host {
     /// (virtual-desktop logical pixels), ignoring Lume's own surfaces.
     fn backdrop_luminance(&self, rect: Rect) -> Option<f32>;
 
+    /// Fires [`Event::Timer`] once, about `seconds` from now. Use timers
+    /// for waits (hover delays, grace periods) so nothing ticks while idle.
+    fn set_timer(&mut self, seconds: f64) -> TimerId;
+    /// Stops a timer that has not fired; unknown ids are ignored.
+    fn cancel_timer(&mut self, id: TimerId);
+
+    /// The pointer position in virtual-desktop logical pixels.
+    fn cursor(&self) -> Option<Point>;
+
     fn register_hotkey(&mut self, hotkey: Hotkey) -> Result<HotkeyId, PlatformError>;
     fn unregister_hotkey(&mut self, id: HotkeyId);
+    /// Starts or stops [`Event::OutsideClick`] (a summoned dock closes on a
+    /// click elsewhere). Off by default; costs a system-wide mouse hook
+    /// while on, so features turn it on only for as long as they need it.
+    fn watch_outside_clicks(&mut self, on: bool);
 
     /// Opens a context menu at `at` (scene units of `surface`). The choice
     /// arrives as [`Event::Menu`] with the same `token`.

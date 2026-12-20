@@ -110,7 +110,7 @@ impl Dock {
                 };
                 Some((i, text, alpha(OPEN_LABEL_FILL, 0.92)))
             }
-            None if self.drag.is_none() => {
+            None if self.drag.is_none() && !self.preview_open() => {
                 hovered.map(|i| (i, self.items[i].name.clone(), LABEL_FILL.with_alpha(0.72)))
             }
             _ => None,

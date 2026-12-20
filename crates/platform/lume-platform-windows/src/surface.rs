@@ -10,10 +10,15 @@
 
 use lume_geometry::Rect;
 use lume_platform::{Layer, SurfaceId, SurfaceSpec};
-use lume_scene::Scene;
-use windows::Win32::Foundation::{COLORREF, HWND};
+use lume_scene::{Op, Scene};
+use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::Win32::Graphics::DirectComposition::{
     IDCompositionSurface, IDCompositionTarget, IDCompositionVisual,
+};
+use windows::Win32::Graphics::Dwm::{
+    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
+    DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DwmRegisterThumbnail, DwmUnregisterThumbnail,
+    DwmUpdateThumbnailProperties,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -47,6 +52,8 @@ pub struct Surface {
     pub hit: Vec<Rect>,
     pub visible: bool,
     pub last: Option<Scene>,
+    /// Compositor thumbnails shown on this surface: (source window, handle).
+    thumbnails: Vec<(u64, isize)>,
 }
 
 impl Surface {
@@ -130,6 +137,7 @@ impl Surface {
             hit: Vec::new(),
             visible: false,
             last: None,
+            thumbnails: Vec::new(),
         };
         surface.set_region(&[]);
         Ok(surface)
@@ -258,12 +266,77 @@ impl Surface {
         let (surface, _, _) = self.content.as_ref().expect("created above");
         gfx.draw(surface, scene, k)?;
         unsafe { gfx.dcomp.Commit()? };
+        self.sync_thumbnails(scene, k);
         self.last = Some(scene.clone());
         Ok(())
     }
 
+    /// Registers, moves and drops DWM thumbnails to match the scene's
+    /// `Op::Thumbnail`s. DWM draws them over the surface's own content.
+    fn sync_thumbnails(&mut self, scene: &Scene, k: f32) {
+        let wanted: Vec<(u64, Rect, f32)> = scene
+            .ops()
+            .iter()
+            .filter_map(|op| match op {
+                Op::Thumbnail {
+                    rect,
+                    window,
+                    opacity,
+                } => Some((*window, *rect, *opacity)),
+                _ => None,
+            })
+            .collect();
+        self.thumbnails.retain(|(window, handle)| {
+            let keep = wanted.iter().any(|(w, ..)| w == window);
+            if !keep {
+                unsafe {
+                    let _ = DwmUnregisterThumbnail(*handle);
+                }
+            }
+            keep
+        });
+        for (window, rect, opacity) in wanted {
+            let existing = self.thumbnails.iter().find(|(w, _)| *w == window);
+            let Some(handle) = existing.map(|&(_, h)| h).or_else(|| {
+                let h = unsafe { DwmRegisterThumbnail(self.visual, HWND(window as _)) }.ok()?;
+                self.thumbnails.push((window, h));
+                Some(h)
+            }) else {
+                continue;
+            };
+            let (x, y, w, h) = px(Rect::new(
+                rect.x() * k,
+                rect.y() * k,
+                rect.width() * k,
+                rect.height() * k,
+            ));
+            let props = DWM_THUMBNAIL_PROPERTIES {
+                dwFlags: DWM_TNP_RECTDESTINATION
+                    | DWM_TNP_VISIBLE
+                    | DWM_TNP_OPACITY
+                    | DWM_TNP_SOURCECLIENTAREAONLY,
+                rcDestination: RECT {
+                    left: x,
+                    top: y,
+                    right: x + w,
+                    bottom: y + h,
+                },
+                opacity: (opacity.clamp(0.0, 1.0) * 255.0).round() as u8,
+                fVisible: true.into(),
+                fSourceClientAreaOnly: false.into(),
+                ..Default::default()
+            };
+            unsafe {
+                let _ = DwmUpdateThumbnailProperties(handle, &props);
+            }
+        }
+    }
+
     pub fn destroy(self) {
         unsafe {
+            for (_, handle) in &self.thumbnails {
+                let _ = DwmUnregisterThumbnail(*handle);
+            }
             if let Some(input) = self.input {
                 let _ = windows::Win32::System::Ole::RevokeDragDrop(input);
                 let _ = DestroyWindow(input);

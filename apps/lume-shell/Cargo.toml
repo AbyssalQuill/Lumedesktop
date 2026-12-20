@@ -16,6 +16,9 @@ lume-config.workspace = true
 lume-dock.workspace = true
 lume-platform.workspace = true
 
+[dev-dependencies]
+lume-geometry.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 lume-platform-windows.workspace = true
 
