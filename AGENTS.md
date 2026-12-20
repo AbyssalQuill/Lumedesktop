@@ -22,6 +22,7 @@ cargo clippy --workspace --all-targets     # pedantic, must stay clean
 cargo fmt --all
 cargo check --workspace --target x86_64-pc-windows-msvc --exclude lume-dock-preview
 cargo run -p lume-dock-preview -- docs/images   # render dock previews (SVG + PNG)
+cargo run -p lume-shell --release               # on Windows: run lume.exe
 ```
 
 ## Where things are

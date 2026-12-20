@@ -6,9 +6,9 @@ What has been checked, and how. Updated with every milestone.
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | 42 tests pass (geometry, motion, config, scene, icons, dock) |
+| `cargo test --workspace` | 43 tests pass (geometry, motion, config, scene, icons, dock, shell) |
 | `cargo clippy --workspace --all-targets` (pedantic) | clean |
-| `cargo check --target x86_64-pc-windows-msvc` | all library crates compile for Windows |
+| `cargo clippy --workspace --target x86_64-pc-windows-msvc` | clean, including the Windows backend and `lume.exe` |
 | `lume-dock-preview` | renders the dock at rest and hovered, on dark and light backdrops (`docs/images/`) |
 
 The dock's behavior tests drive it through the headless host: hover and
@@ -18,7 +18,24 @@ context menus, and the light/dark glyph switch.
 
 ## Not verified yet
 
-Nothing has run on Windows. There is no Windows backend yet, so these are
-untested: real rendering, glass materials, input and drag and drop,
-window activation, icon extraction, performance and memory. The previews
-draw app icons as colored squares and glass as a flat fill.
+Nothing has run on Windows, and the Windows build has not been linked (this
+environment has no Windows linker). Compiling against `windows-rs` checks
+every Win32/COM signature, but not behavior. Untested on a real machine:
+
+- rendering through DirectComposition and Direct2D, text, glyphs;
+- the two-window surface scheme (click-through visual, region-clipped input);
+- pointer capture, Esc to cancel, OLE file drops;
+- program list, window activation, launching, recycling;
+- context menus with Explorer's items, Start, Win+X, tray overflow;
+- z-order above the desktop, fullscreen hiding;
+- frame pacing, idle CPU and memory.
+
+Known gaps, by design for now:
+
+- Glass materials draw a flat stand-in until `lume-material` (roadmap step 5).
+- Explorer folder windows are grouped under Explorer, not resolved to the
+  folder they show (the original did that with cross-process COM).
+- Windows hidden to the notification area are not yet found by the program
+  scan, so a pinned app living only in the tray starts again on click (#25).
+- The frame clock follows the compositor (`DwmFlush`), not each monitor's
+  own refresh.

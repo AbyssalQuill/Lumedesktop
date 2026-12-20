@@ -6,12 +6,15 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
    display lists (`lume-scene`), platform contract and headless host.
 2. ✓ Dock core (`lume-dock`): items, layout, magnification, drag and drop,
    menus, drawing; new icon set; preview tool.
-3. `lume-platform-windows`: layered surfaces, Direct2D scene renderer,
+3. ✓ (compiles, not yet run) `lume-platform-windows`: layered surfaces, Direct2D scene renderer,
    vblank frame clock, pointer and OLE drop input, program list via WinEvent
    hooks, shortcut and icon workers, robust window activation (#88, #121,
    #147, #172), menus with Explorer's context menu, Start/Win+X/tray
    overflow, recycle worker, backdrop luminance sampling.
-4. `apps/lume-shell`: composition root; runs the dock on Windows.
+4. ✓ (compiles, not yet run) `apps/lume-shell`: composition root; runs the
+   dock on Windows.
+4b. First run on a Windows machine: fix what breaks, measure idle CPU and
+   memory, compare with the original side by side.
 5. Dock, remaining: window preview gallery, summon shortcut, one dock per
    monitor, genie minimize targets, liquid glass and frosted materials
    (`lume-material`, with fallbacks for #3, #13, #20, #149).

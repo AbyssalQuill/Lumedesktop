@@ -3,7 +3,7 @@
 Lume 的 Rust 版本：只做 Windows，外观、动效和功能照原版 C++（`native-rebuild/`）一项不改，
 代码按层拆开、尽量精简。交互设计参考 macOS 和 Windows 11。
 
-标记：✓ 已写　✱ 进行中　○ 计划中
+标记：✓ 已写　✱ 进行中　○ 计划中（✓ 只表示代码写完并通过检查；Windows 上的实际运行情况见 VERIFICATION.md）
 
 ## 目录结构
 
@@ -15,7 +15,7 @@ lumedesktop/
 ├─ native-rebuild/                原版 C++，作对照参考，不再修改
 │  └─ ui/                         原版 HTML/CSS 页面，Rust 版原样沿用（设置页、小组件）
 ├─ apps/
-│  ├─ lume-shell/                 主进程：组装各组件，跑事件循环                       ○
+│  ├─ lume-shell/                 主进程 lume.exe：组装各组件，跑事件循环               ✓
 │  ├─ lume-genie-host/            最小化神灯动画宿主进程（原版也是独立进程，默认关）    ○
 │  └─ lume-dock-preview/          开发工具：把 Dock 画面导出成 SVG/PNG，和原版对比     ✓
 └─ crates/
@@ -28,7 +28,7 @@ lumedesktop/
    │  └─ lume-icons/              极简线条图标，只替换 Dock 的功能图标                  ✓
    ├─ platform/                   平台层：只有这里能调用 Win32
    │  ├─ lume-platform/           平台接口定义 + 无头实现（测试用）                    ✓
-   │  ├─ lume-platform-windows/   窗口、D2D 绘制、帧时钟、应用枚举、图标、菜单、热键   ○
+   │  ├─ lume-platform-windows/   窗口、D2D 绘制、帧时钟、应用枚举、图标、菜单、热键   ✓
    │  ├─ lume-material/           液态玻璃 / 磨砂 / 亚克力材质（对应原版 LumeGlass）   ○
    │  └─ lume-webview/            WebView2 页面宿主和 JS 桥                           ○
    └─ features/                   组件层：一个组件一个 crate，互相不直接依赖

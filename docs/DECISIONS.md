@@ -90,3 +90,29 @@ of material names. Both now say 收纳, 液态玻璃, 磨砂玻璃, 亚克力材
 the unused tray status, the `position` field's layout role (kept in the
 file), and the legacy edge-summon path (old files still load: `"edge"`
 becomes the shortcut, as the original did on load).
+
+## Windows backend
+
+**D18. One surface, two windows.** A click-through window shows the
+DirectComposition visual; an invisible (alpha 1) input window owned by it is
+clipped to the hit rects with a window region. Transparent parts never
+swallow clicks, and nothing is copied through the CPU per frame (the
+original redrew a CPU bitmap into `UpdateLayeredWindow` every frame, #22).
+
+**D19. The frame clock follows the compositor.** One thread calls
+`DwmFlush` only while a frame is wanted, then posts one message. The dock
+still caps itself at 120 Hz like the original.
+
+**D20. Adaptive ink reads the wallpaper.** Desktop-layer surfaces sit on the
+wallpaper, so brightness is sampled from the wallpaper image per monitor
+(`IDesktopWallpaper` + WIC) into a small grid, refreshed when the wallpaper
+changes. No screen capture, nothing excluded from screenshots.
+
+**D21. Activation never blocks.** Restore and focus use asynchronous calls
+with `SwitchToThisWindow` as fallback and skip hung windows, so elevated,
+hung or fullscreen windows cannot stall the dock or be left half-restored
+(#88, #121, #147, #172).
+
+**D22. Tray overflow toggles.** Clicking the notification-area item again
+closes the overflow instead of re-raising it (#135). Opening it uses the
+original's method (the Windows 10 button, or UI Automation on Windows 11).
