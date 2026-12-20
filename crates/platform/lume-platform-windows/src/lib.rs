@@ -211,6 +211,22 @@ pub(crate) fn dispatch_now(event: Event) {
 
 /// Runs `app` until the session ends. Call once, from the main thread.
 pub fn run(app: Box<dyn App>) -> Result<(), PlatformError> {
+    // One shell per session, shared with the original's name so the C++
+    // shell and this one never run side by side (two docks, two
+    // taskbar owners). Held until the process ends.
+    let _singleton = unsafe {
+        windows::Win32::System::Threading::CreateMutexW(
+            None,
+            true,
+            w!("Local\\LumeNativeShell1021"),
+        )
+    };
+    if unsafe { windows::Win32::Foundation::GetLastError() }
+        == windows::Win32::Foundation::ERROR_ALREADY_EXISTS
+    {
+        log("Lume is already running");
+        return Ok(());
+    }
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         OleInitialize(None).map_err(|e| util::os(&e, "OleInitialize"))?;

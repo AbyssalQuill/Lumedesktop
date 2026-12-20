@@ -431,3 +431,7 @@ transparent by starting TranslucentTB's core, which injects into Explorer
 transparency reports itself unsupported on Windows 11, and auto-hide and
 fully hidden work on both. Until the settings page exists, the dock's
 background menu has a 任务栏 submenu.
+
+**D53. One shell per session.** `lume.exe` takes the original's mutex
+(`Local\LumeNativeShell1021`) and quits quietly when it is held, so neither
+a second copy nor the C++ shell runs beside it with a second set of docks.
