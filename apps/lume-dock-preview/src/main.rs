@@ -32,6 +32,7 @@ fn main() {
     island(&out);
     clocks(&out.join("clock-faces"));
     panels(&out.join("panel-widgets"));
+    calendars(&out.join("calendar-themes"));
     for (name, luminance, wallpaper) in [
         ("dark", 0.2, Color::rgb(0x2b, 0x3a, 0x4a)),
         ("light", 0.9, Color::rgb(0xe9, 0xed, 0xf2)),
@@ -598,6 +599,71 @@ fn panels(base: &Path) {
     for (scene, (x, y)) in cells.iter().zip(places) {
         let inner = lume_scene::svg::to_svg(scene, &lume_icons::inner, None);
         let _ = write!(svg, r#"<g transform="translate({x},{y})">{inner}</g>"#);
+    }
+    svg.push_str("</svg>");
+    raster(base, &svg);
+}
+
+/// The calendar's themes at their starting sizes and a few larger, with
+/// the month picker open on one.
+fn calendars(base: &Path) {
+    use lume_calendar_widget::{Prefs, Theme, draw, model::Model, picker::Picker};
+    use lume_geometry::Size;
+    use lume_scene::Scene;
+    use std::fmt::Write as _;
+    let mut host = HeadlessHost::new();
+    host.wall = lume_platform::LocalTime {
+        year: 2026,
+        month: 12,
+        day: 20,
+        hour: 21,
+        minute: 0,
+        second: 0,
+        millis: 0,
+    };
+    let today = lume_calendar::Date::new(2026, 12, 20);
+    let shots = [
+        (Theme::Spacious, Size::new(560.0, 330.0), (20.0, 20.0)),
+        (Theme::Split, Size::new(560.0, 300.0), (600.0, 20.0)),
+        (Theme::Island, Size::new(480.0, 260.0), (1180.0, 20.0)),
+        (Theme::Spacious, Size::new(400.0, 190.0), (20.0, 370.0)),
+        (Theme::Split, Size::new(400.0, 190.0), (440.0, 370.0)),
+        (Theme::Island, Size::new(320.0, 152.0), (860.0, 370.0)),
+        (Theme::Tile, Size::square(190.0), (20.0, 600.0)),
+        (Theme::Grid, Size::square(190.0), (230.0, 600.0)),
+        (Theme::Countdown, Size::square(190.0), (440.0, 600.0)),
+        (Theme::Remaining, Size::square(190.0), (650.0, 600.0)),
+    ];
+    let mut svg = String::from(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="820" viewBox="0 0 1680 820"><rect width="1680" height="820" fill="#33495e"/>"##,
+    );
+    for (n, (theme, size, (x, y))) in shots.into_iter().enumerate() {
+        let prefs = Prefs {
+            theme,
+            ..Prefs::default()
+        };
+        let model = Model::new(today, theme.drawn());
+        let mut scene = Scene::new(size);
+        let layout = draw::draw(
+            &host,
+            &mut scene,
+            &prefs,
+            &model,
+            size,
+            &draw::View::default(),
+            &host.wall,
+        );
+        let inner = lume_scene::svg::to_svg(&scene, &lume_icons::inner, None);
+        let _ = write!(svg, r#"<g transform="translate({x},{y})">{inner}</g>"#);
+        // The month picker, as it opens on the large split.
+        if n == 1 {
+            let picker = Picker::new(model.anchor(), today, layout.picker.size);
+            let mut ps = Scene::new(layout.picker.size);
+            picker.draw(&host, &mut ps, prefs.look(), false);
+            let inner = lume_scene::svg::to_svg(&ps, &lume_icons::inner, None);
+            let (px, py) = (1240.0, 330.0);
+            let _ = write!(svg, r#"<g transform="translate({px},{py})">{inner}</g>"#);
+        }
     }
     svg.push_str("</svg>");
     raster(base, &svg);

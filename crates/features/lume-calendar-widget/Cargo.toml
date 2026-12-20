@@ -1,0 +1,19 @@
+[package]
+name = "lume-calendar-widget"
+description = "The calendar widget: the original's month themes (spacious, split, island), its four square faces, the month picker and the day tooltip, each theme with its own place, size and colours."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lume-calendar.workspace = true
+lume-geometry.workspace = true
+lume-platform.workspace = true
+lume-scene.workspace = true
+lume-widget.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

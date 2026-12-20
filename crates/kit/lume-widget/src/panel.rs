@@ -405,7 +405,7 @@ impl<C: Content> Panel<C> {
                 })
                 .collect(),
         });
-        items.push(menu::materials(self.prefs.material, true));
+        items.push(menu::materials(self.prefs.material, false));
         items.extend(menu::panel_tail(self.prefs.locked));
         host.show_menu(
             surface,

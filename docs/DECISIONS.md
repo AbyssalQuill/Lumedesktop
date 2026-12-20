@@ -501,3 +501,21 @@ two styles with start/pause and reset buttons, the system's information
 sound when a phase ends, paused when hidden) keep their own files beside
 the panel's (`.event`, `.timer`) in the original's formats. Their editors
 (title and date, lengths, colours) wait for the settings page.
+
+**D59. The calendar widget (`lume-calendar-widget`).** A port of the
+original's calendar: `calendar-preferences.json` (version 6, every older
+version read with the original's migrations), one place, size, material
+and colours per theme, the layout that follows the window continuously
+from the 320 × 152 strip to 1440 × 720, and the drawing of the spacious,
+split and island months and the four squares (tile, grid, Spring Festival
+countdown, today remaining). The month picker is a popup surface of its
+own, as the original's was, so on a strip it reaches below the calendar;
+the year can be typed. The day tooltip is a small overlay surface with
+the original's text. Changing theme keeps the calendar where it is. Two
+gaps stay visible: the to-do board (样式三) draws as split until the to-do
+module brings its data, and the island's weather line says 天气暂不可用,
+as the original did without weather, until the weather widget lands.
+The outside-click watch is now counted, so a summoned dock and an open
+picker can watch at once. The materials menu now follows the original's
+order per widget (the clock's 无材质 first; the others end with it, the
+calendar starting with 普通), and 亚克力材质 now has the id it decodes to.

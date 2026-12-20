@@ -237,7 +237,7 @@ impl Clock {
                 label: "时间样式".into(),
                 items: faces,
             },
-            menu::materials(look.material, true),
+            menu::clock_materials(look.material),
         ];
         items.extend(menu::tail(look.locked));
         host.show_menu(

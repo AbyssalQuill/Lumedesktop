@@ -12,6 +12,7 @@ name = "lume"
 path = "src/main.rs"
 
 [dependencies]
+lume-calendar-widget.workspace = true
 lume-clock.workspace = true
 lume-config.workspace = true
 lume-control-center.workspace = true

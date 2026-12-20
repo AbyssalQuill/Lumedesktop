@@ -33,7 +33,8 @@ pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -
     let _ = write!(out, r#"<g transform="scale({k})">"#);
     let mut defs = String::new();
     let mut depth = 0usize;
-    let mut clips = 0usize;
+    // Unique across calls, so several scenes can share one SVG document.
+    static CLIPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     for (n, op) in scene.ops().iter().enumerate() {
         match op {
             Op::Backdrop {
@@ -282,6 +283,7 @@ pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -
                 depth += 1;
             }
             Op::PushClip(r) => {
+                let clips = CLIPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let _ = write!(
                     out,
                     r#"<clipPath id="clip{clips}"><rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}"/></clipPath><g clip-path="url(#clip{clips})">"#,
@@ -290,7 +292,6 @@ pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -
                     r.width(),
                     r.height()
                 );
-                clips += 1;
                 depth += 1;
             }
             Op::PopOpacity | Op::PopTransform | Op::PopClip => {

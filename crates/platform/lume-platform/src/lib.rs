@@ -540,6 +540,8 @@ pub trait Host {
     /// Starts or stops [`Event::OutsideClick`] (a summoned dock closes on a
     /// click elsewhere). Off by default; costs a system-wide mouse hook
     /// while on, so features turn it on only for as long as they need it.
+    /// Counted: every `true` needs its own `false`, so a summoned dock and
+    /// a calendar's month picker can watch at once.
     fn watch_outside_clicks(&mut self, on: bool);
     /// While `Some`, posts [`Event::EdgeTouched`] each time the pointer is
     /// pushed against that edge of a monitor, with no button held and not

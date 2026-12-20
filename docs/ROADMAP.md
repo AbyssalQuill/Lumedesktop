@@ -68,5 +68,9 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
     - ✓ (compiles, not yet run) Dates and the lunar calendar
       (`lume-calendar`, D57); panel widgets, the countdown and the tomato
       timer (`lume-countdown`, `lume-pomodoro`, D58).
-    - Next: the calendar and almanac widgets, to-do, notes, weather,
-      performance, then desktop icons and the organizer.
+    - ✓ (compiles, not yet run) The calendar widget
+      (`lume-calendar-widget`, D59): spacious, split and island months,
+      the four squares, the month picker and the day tooltip. The to-do
+      board (样式三) draws as split until the to-do module.
+    - Next: the almanac widget, to-do (and the calendar's board), notes,
+      weather, performance, then desktop icons and the organizer.

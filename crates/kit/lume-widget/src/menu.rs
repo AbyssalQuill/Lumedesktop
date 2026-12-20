@@ -9,8 +9,10 @@ pub const CREATE: u32 = 1460;
 pub const SETTINGS: u32 = 11;
 pub const LOCK: u32 = 4109;
 pub const CLOSE: u32 = 4000;
-/// 无材质, 液态玻璃 and 磨砂玻璃 are 7–9; 亚克力材质 came later.
+/// 无材质, 液态玻璃 and 磨砂玻璃 are 7–9; 普通 (the calendar's solid
+/// panel) is 20; 亚克力材质 came later.
 const MATERIAL: u32 = 7;
+const SOLID: u32 = 20;
 const ACRYLIC: u32 = 1461;
 
 /// A shared item that was chosen.
@@ -30,6 +32,7 @@ pub fn decode(id: u32) -> Option<Common> {
         LOCK => Common::Lock,
         CLOSE => Common::Close,
         ACRYLIC => Common::Material(WidgetMaterial::Acrylic),
+        SOLID => Common::Material(WidgetMaterial::Solid),
         id if (MATERIAL..MATERIAL + 3).contains(&id) => {
             Common::Material(WidgetMaterial::from_code(i64::from(id - MATERIAL))?)
         }
@@ -50,24 +53,39 @@ pub fn create(label: &str) -> MenuItem {
     action(CREATE, label, false)
 }
 
-/// 材质设置: 无材质, 液态玻璃, 磨砂玻璃 and, where offered, 亚克力材质.
-pub fn materials(current: WidgetMaterial, acrylic: bool) -> MenuItem {
-    let mut items = vec![
-        action(MATERIAL, "无材质", current == WidgetMaterial::None),
-        action(MATERIAL + 1, "液态玻璃", current == WidgetMaterial::Liquid),
-        action(MATERIAL + 2, "磨砂玻璃", current == WidgetMaterial::Frosted),
-    ];
-    if acrylic {
-        items.push(action(
-            MATERIAL + 3,
-            "亚克力材质",
-            current == WidgetMaterial::Acrylic,
-        ));
-    }
+fn material_menu(items: Vec<MenuItem>) -> MenuItem {
     MenuItem::Submenu {
         label: "材质设置".into(),
         items,
     }
+}
+
+/// The time widget's 材质设置: 无材质 first (`clockMaterial`).
+pub fn clock_materials(current: WidgetMaterial) -> MenuItem {
+    let m = |id, label, material| action(id, label, current == material);
+    material_menu(vec![
+        m(MATERIAL, "无材质", WidgetMaterial::None),
+        m(MATERIAL + 1, "液态玻璃", WidgetMaterial::Liquid),
+        m(MATERIAL + 2, "磨砂玻璃", WidgetMaterial::Frosted),
+        m(ACRYLIC, "亚克力材质", WidgetMaterial::Acrylic),
+    ])
+}
+
+/// Every other widget's 材质设置 (`MaterialMenu`): 普通 where offered (the
+/// calendar), the glasses, then 无材质.
+pub fn materials(current: WidgetMaterial, solid: bool) -> MenuItem {
+    let m = |id, label, material| action(id, label, current == material);
+    let mut items = Vec::new();
+    if solid {
+        items.push(m(SOLID, "普通", WidgetMaterial::Solid));
+    }
+    items.extend([
+        m(MATERIAL + 1, "液态玻璃", WidgetMaterial::Liquid),
+        m(MATERIAL + 2, "磨砂玻璃", WidgetMaterial::Frosted),
+        m(ACRYLIC, "亚克力材质", WidgetMaterial::Acrylic),
+        m(MATERIAL, "无材质", WidgetMaterial::None),
+    ]);
+    material_menu(items)
 }
 
 /// 打开设置, 锁定位置 and 关闭组件, after a separator.
@@ -107,10 +125,30 @@ mod tests {
             decode(ACRYLIC),
             Some(Common::Material(WidgetMaterial::Acrylic))
         );
-        let MenuItem::Submenu { items, .. } = materials(WidgetMaterial::Liquid, false) else {
-            panic!("submenu");
-        };
-        assert_eq!(items.len(), 3);
-        assert!(matches!(items[1], MenuItem::Action { checked: true, .. }));
+        assert_eq!(decode(SOLID), Some(Common::Material(WidgetMaterial::Solid)));
+        // Every material item decodes back to its material.
+        for (menu, current) in [
+            (
+                clock_materials(WidgetMaterial::Liquid),
+                WidgetMaterial::Liquid,
+            ),
+            (
+                materials(WidgetMaterial::Solid, true),
+                WidgetMaterial::Solid,
+            ),
+        ] {
+            let MenuItem::Submenu { items, .. } = menu else {
+                panic!("submenu");
+            };
+            for item in items {
+                let MenuItem::Action { id, checked, label } = item else {
+                    panic!("action");
+                };
+                let Some(Common::Material(m)) = decode(id) else {
+                    panic!("{label}");
+                };
+                assert_eq!(checked, m == current, "{label}");
+            }
+        }
     }
 }

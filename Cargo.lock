@@ -216,6 +216,18 @@ name = "lume-calendar"
 version = "0.1.0"
 
 [[package]]
+name = "lume-calendar-widget"
+version = "0.1.0"
+dependencies = [
+ "lume-calendar",
+ "lume-geometry",
+ "lume-platform",
+ "lume-scene",
+ "lume-widget",
+ "serde_json",
+]
+
+[[package]]
 name = "lume-clock"
 version = "0.1.0"
 dependencies = [
@@ -279,6 +291,7 @@ name = "lume-dock-preview"
 version = "0.1.0"
 dependencies = [
  "lume-calendar",
+ "lume-calendar-widget",
  "lume-clock",
  "lume-control-center",
  "lume-countdown",
@@ -410,6 +423,7 @@ dependencies = [
 name = "lume-shell"
 version = "0.1.0"
 dependencies = [
+ "lume-calendar-widget",
  "lume-clock",
  "lume-config",
  "lume-control-center",

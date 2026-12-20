@@ -44,6 +44,7 @@ lumedesktop/
       ├─ lume-taskbar/            任务栏：自动隐藏、完全隐藏、Win10 透明，崩溃可恢复    ✓
       ├─ lume-desktop/            桌面图标、收纳                                     ○
       ├─ lume-clock/              时间组件：十种表盘，每种一份位置和材质                ✓
+      ├─ lume-calendar-widget/    日历：三种月历、四种方块、选月面板、日期提示          ✓
       ├─ lume-countdown/          倒数日：节日自动找下一个，自定义日期倒数或正数        ✓
       ├─ lume-pomodoro/           番茄钟：专注、短休息、长休息，两种样式                ✓
       ├─ lume-widgets/            日历、黄历、天气、待办、便签、性能等                  ○
@@ -58,7 +59,7 @@ lumedesktop/
 ```
  进程层   lume-shell
             │ 组装、转发组件之间的请求
- 组件层   dock  launchpad  island  control-center  wallpaper  taskbar  clock  countdown  pomodoro  desktop  widgets  radial
+ 组件层   dock  launchpad  island  control-center  wallpaper  taskbar  clock  calendar-widget  countdown  pomodoro  desktop  widgets  radial
             │
  部件层   lume-field（输入框）   lume-widget（小组件框架）
             │ 只用下面的接口，不认识 Windows
@@ -99,6 +100,7 @@ lume-shell.exe        主进程，所有组件都在这里
 | `lume-taskbar` | `core/taskbar/`、`platform/windows/taskbar/` |
 | `lume-desktop` | `core/desktop_icons/`、`core/organizer/` 及对应 platform 目录 |
 | `lume-clock` | `core/clock/`、`platform/windows/clock/`、`apps/shell/clock_session.h` |
+| `lume-calendar-widget` | `core/calendar/calendar_{settings,model,preferences_codec,controller}.*`、`platform/windows/calendar/`（待办部分除外） |
 | `lume-countdown` | `core/countdown/`、`platform/windows/countdown/`、`apps/shell/countdown_session.cpp` |
 | `lume-pomodoro` | `core/pomodoro/`、`platform/windows/pomodoro/`、`apps/shell/pomodoro_session.cpp` |
 | `lume-calendar` | `core/calendar/calendar_date.*`、`core/calendar/lunar_*` |

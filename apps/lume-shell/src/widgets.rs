@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use lume_calendar_widget::Calendar;
 use lume_clock::Clock;
 use lume_countdown::CountdownWidget;
 use lume_platform::{Event, Host};
@@ -194,6 +195,11 @@ impl Widgets {
                 "时间",
                 data_dir.join("ui-preferences.json"),
                 0x100,
+            )),
+            Box::new(Kind::<Calendar>::new(
+                "日历",
+                data_dir.join("calendar-preferences.json"),
+                0x400,
             )),
             Box::new(Kind::<CountdownWidget>::new(
                 "倒数日",

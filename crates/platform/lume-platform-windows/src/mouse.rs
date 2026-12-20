@@ -35,7 +35,8 @@ const EDGE_DWELL_MS: u32 = 150;
 struct State {
     hook: Option<HHOOK>,
     owner: isize,
-    outside: bool,
+    /// Features watching for outside clicks (each `on` needs its `off`).
+    outside: u32,
     edge: Option<Edge>,
     /// Per monitor: its band and whether the pointer must rest there.
     bands: Vec<(MonitorId, Rect, bool)>,
@@ -54,7 +55,11 @@ pub fn watch_outside(owner: HWND, on: bool) {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.owner = owner.0 as isize;
-        s.outside = on;
+        s.outside = if on {
+            s.outside + 1
+        } else {
+            s.outside.saturating_sub(1)
+        };
         update(&mut s);
     });
 }
@@ -93,7 +98,7 @@ fn bands(s: &mut State, displays: &[Display]) {
 }
 
 fn update(s: &mut State) {
-    let wanted = s.outside || s.edge.is_some();
+    let wanted = s.outside > 0 || s.edge.is_some();
     match (wanted, s.hook) {
         (true, None) => {
             s.hook =
@@ -203,7 +208,7 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
             match msg {
                 WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN => {
                     cancel(&mut s);
-                    if s.outside && outside(at) {
+                    if s.outside > 0 && outside(at) {
                         post(s.owner, WM_OUTSIDE_CLICK, 0);
                     }
                 }

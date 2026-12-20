@@ -308,6 +308,8 @@ pub struct HeadlessHost {
     pub timers: BTreeMap<TimerId, f64>,
     pub cursor: Option<Point>,
     pub watching_outside_clicks: bool,
+    /// How many `watch_outside_clicks(true)` wait for their `false`.
+    pub outside_watchers: u32,
     /// The surface last given keyboard focus.
     pub focused: Option<SurfaceId>,
     /// Where the IME was last pointed (`None`: off).
@@ -372,6 +374,7 @@ impl HeadlessHost {
             timers: BTreeMap::new(),
             cursor: None,
             watching_outside_clicks: false,
+            outside_watchers: 0,
             focused: None,
             text_input: None,
             clipboard: None,
@@ -558,7 +561,12 @@ impl Host for HeadlessHost {
     fn unregister_hotkey(&mut self, _id: HotkeyId) {}
 
     fn watch_outside_clicks(&mut self, on: bool) {
-        self.watching_outside_clicks = on;
+        self.outside_watchers = if on {
+            self.outside_watchers + 1
+        } else {
+            self.outside_watchers.saturating_sub(1)
+        };
+        self.watching_outside_clicks = self.outside_watchers > 0;
     }
 
     fn show_menu(&mut self, surface: SurfaceId, at: Point, menu: &Menu, token: u32) {

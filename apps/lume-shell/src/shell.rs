@@ -734,10 +734,10 @@ mod tests {
             .iter()
             .map(|(l, _)| l.clone())
             .collect();
-        assert_eq!(labels, ["时间", "倒数日", "番茄钟"]);
-        assert_eq!(marks(&shell), [false, false, false]);
+        assert_eq!(labels, ["时间", "日历", "倒数日", "番茄钟"]);
+        assert_eq!(marks(&shell), [false, false, false, false]);
         shell.handle(&mut host, 0, vec![DockRequest::ToggleWidget(0)]);
-        assert_eq!(marks(&shell), [true, false, false]);
+        assert_eq!(marks(&shell), [true, false, false, false]);
         let first = *host.surfaces.keys().last().unwrap();
         // 新建时间 in the widget's own menu: a copy in slot 1, on.
         shell.event(
@@ -777,15 +777,20 @@ mod tests {
                 item: Some(lume_widget::menu::CLOSE),
             },
         );
-        assert_eq!(marks(&shell), [false, false, false]);
+        assert_eq!(marks(&shell), [false, false, false, false]);
         // The other kinds switch the same way, and come back after a restart.
         shell.handle(
             &mut host,
             0,
-            vec![DockRequest::ToggleWidget(1), DockRequest::ToggleWidget(2)],
+            vec![
+                DockRequest::ToggleWidget(1),
+                DockRequest::ToggleWidget(2),
+                DockRequest::ToggleWidget(3),
+            ],
         );
-        assert_eq!(marks(&shell), [false, true, true]);
+        assert_eq!(marks(&shell), [false, true, true, true]);
         assert!(dir.join("pomodoro-preferences.json").is_file());
+        assert!(dir.join("calendar-preferences.json").is_file());
         let surfaces = host.surfaces.len();
         let mut again = Shell::new(&dir, "lume.exe".into());
         let mut fresh = HeadlessHost::new();
@@ -796,9 +801,9 @@ mod tests {
                 .iter()
                 .map(|(_, on)| *on)
                 .collect::<Vec<_>>(),
-            [false, true, true]
+            [false, true, true, true]
         );
-        assert!(surfaces > 2);
+        assert!(surfaces > 3);
     }
 
     #[test]
