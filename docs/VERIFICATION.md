@@ -6,7 +6,7 @@ What has been checked, and how. Updated with every milestone.
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | 197 tests pass (geometry, motion, config, shelf, scene, icons, material, dock, launchpad, control center, island, wallpaper, taskbar, widget kit, text field, clock, calendar, calendar widget, almanac, to-do, today to-do, to-do editor, countdown, tomato timer, shell) |
+| `cargo test --workspace` | 199 tests pass (geometry, motion, config, shelf, scene, icons, material, dock, launchpad, control center, island, wallpaper, taskbar, widget kit, text field, clock, calendar, calendar widget, almanac, to-do, today to-do, to-do editor, performance, countdown, tomato timer, shell) |
 | `cargo clippy --workspace --all-targets` (pedantic) | clean |
 | `cargo clippy --workspace --target x86_64-pc-windows-msvc` | clean, including the Windows backend and `lume.exe` |
 | `lume-material` outline constants | equal to the original C++ (`studio-shape.h`, built with g++) for four lens sizes and DPIs |

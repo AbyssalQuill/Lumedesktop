@@ -16,6 +16,7 @@
 pub mod display_id;
 pub mod headless;
 pub mod media;
+pub mod performance;
 pub mod system;
 pub mod taskbar;
 pub mod time;
@@ -507,6 +508,11 @@ pub trait Host {
     /// Milliseconds since 1970-01-01 UTC (saved timestamps, as the
     /// original's to-do data).
     fn epoch_millis(&self) -> i64;
+    /// The latest load reading (CPU, memory, GPU, network). Asking keeps
+    /// the backend sampling about once a second in the background; it
+    /// stops a few seconds after the last ask. `None` until the first
+    /// reading, or when reading failed.
+    fn performance(&mut self) -> Option<performance::Snapshot>;
     /// Average luminance (0 black … 1 white) of what is behind `rect`
     /// (virtual-desktop logical pixels), ignoring Lume's own surfaces.
     fn backdrop_luminance(&self, rect: Rect) -> Option<f32>;

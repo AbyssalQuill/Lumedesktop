@@ -49,6 +49,7 @@ lumedesktop/
       ├─ lume-almanac/            黄历：农历、干支、宜忌，宜忌太长可横向滚动              ✓
       ├─ lume-today-todo/         今日待办：今天的事项（含重复），圆圈直接勾掉            ✓
       ├─ lume-todo-editor/        待办编辑面板：添加和编辑任务，日期时间选择卡片          ✓
+      ├─ lume-performance/        性能：CPU、内存、GPU、网络，三种样式，后台每秒采样       ✓
       ├─ lume-countdown/          倒数日：节日自动找下一个，自定义日期倒数或正数        ✓
       ├─ lume-pomodoro/           番茄钟：专注、短休息、长休息，两种样式                ✓
       ├─ lume-widgets/            日历、黄历、天气、待办、便签、性能等                  ○
@@ -63,7 +64,7 @@ lumedesktop/
 ```
  进程层   lume-shell
             │ 组装、转发组件之间的请求
- 组件层   dock  launchpad  island  control-center  wallpaper  taskbar  clock  calendar-widget  almanac  today-todo  todo-editor  countdown  pomodoro  desktop  widgets  radial
+ 组件层   dock  launchpad  island  control-center  wallpaper  taskbar  clock  calendar-widget  almanac  today-todo  todo-editor  performance  countdown  pomodoro  desktop  widgets  radial
             │
  部件层   lume-field（输入框）   lume-widget（小组件框架）
             │ 只用下面的接口，不认识 Windows
@@ -109,6 +110,7 @@ lume-shell.exe        主进程，所有组件都在这里
 | `lume-today-todo` | `platform/windows/today_todo/`、`apps/shell/today_todo_session.cpp` |
 | `lume-todo-editor` | `platform/windows/calendar/todo_sheet_window.*`、`calendar_todo_picker.*`、`core/todo/todo_sheet.*`（表单规则在 `lume-todo::sheet`） |
 | `lume-todo` | `core/todo/`（`todo_model`、`todo_time`、`todo_codec`、`todo_repository`、`todo_sheet`） |
+| `lume-performance` | `core/performance/`、`platform/windows/performance/`、`apps/shell/performance_session.cpp`（采样在 `lume-platform-windows/src/performance.rs`） |
 | `lume-countdown` | `core/countdown/`、`platform/windows/countdown/`、`apps/shell/countdown_session.cpp` |
 | `lume-pomodoro` | `core/pomodoro/`、`platform/windows/pomodoro/`、`apps/shell/pomodoro_session.cpp` |
 | `lume-calendar` | `core/calendar/calendar_date.*`、`core/calendar/lunar_*`、`core/almanac/almanac.*` |

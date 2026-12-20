@@ -588,8 +588,27 @@ fn panels(base: &Path) {
         });
         cells.push(scene);
     }
+    let load = lume_platform::performance::Snapshot {
+        cpu: Some(23.0),
+        memory: Some(61.0),
+        gpu: Some(8.0),
+        download: Some(1.4 * 1024.0 * 1024.0),
+        upload: Some(86.0 * 1024.0),
+        used_memory: 10 << 30,
+        total_memory: 16 << 30,
+    };
+    for style in 1..=3u8 {
+        let size = if style == 3 { square } else { strip };
+        let look = lume_performance::Look {
+            style,
+            ..Default::default()
+        };
+        cells.push(panel(size, &|s| {
+            lume_performance::draw(s, size, Some(&load), false, look);
+        }));
+    }
     let mut svg = String::from(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="460" viewBox="0 0 1100 460"><rect width="1100" height="460" fill="#33495e"/>"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="690" viewBox="0 0 1100 690"><rect width="1100" height="690" fill="#33495e"/>"##,
     );
     let places = [
         (20.0, 20.0),
@@ -597,6 +616,9 @@ fn panels(base: &Path) {
         (650.0, 20.0),
         (20.0, 250.0),
         (440.0, 250.0),
+        (20.0, 480.0),
+        (440.0, 480.0),
+        (860.0, 480.0),
     ];
     for (scene, (x, y)) in cells.iter().zip(places) {
         let inner = lume_scene::svg::to_svg(scene, &lume_icons::inner, None);

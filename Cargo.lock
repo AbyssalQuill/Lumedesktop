@@ -314,6 +314,7 @@ dependencies = [
  "lume-island",
  "lume-launchpad",
  "lume-motion",
+ "lume-performance",
  "lume-platform",
  "lume-pomodoro",
  "lume-scene",
@@ -376,6 +377,17 @@ name = "lume-motion"
 version = "0.1.0"
 dependencies = [
  "lume-geometry",
+]
+
+[[package]]
+name = "lume-performance"
+version = "0.1.0"
+dependencies = [
+ "lume-geometry",
+ "lume-platform",
+ "lume-scene",
+ "lume-widget",
+ "serde_json",
 ]
 
 [[package]]
@@ -449,6 +461,7 @@ dependencies = [
  "lume-geometry",
  "lume-island",
  "lume-launchpad",
+ "lume-performance",
  "lume-platform",
  "lume-platform-windows",
  "lume-pomodoro",

@@ -335,6 +335,9 @@ pub struct HeadlessHost {
     pub zone: crate::ZoneRules,
     /// What `epoch_millis` answers.
     pub epoch: i64,
+    /// What `performance` answers, and how often it was asked.
+    pub load: Option<crate::performance::Snapshot>,
+    pub load_asks: usize,
     pub wall: crate::LocalTime,
     /// How many times [`Host::chime`] sounded.
     pub chimes: usize,
@@ -397,6 +400,8 @@ impl HeadlessHost {
                 ..crate::ZoneRules::default()
             },
             epoch: 0,
+            load: None,
+            load_asks: 0,
             wall: crate::LocalTime::default(),
             chimes: 0,
             cursors: BTreeMap::new(),
@@ -656,6 +661,11 @@ impl Host for HeadlessHost {
 
     fn epoch_millis(&self) -> i64 {
         self.epoch
+    }
+
+    fn performance(&mut self) -> Option<crate::performance::Snapshot> {
+        self.load_asks += 1;
+        self.load
     }
 
     fn wallpapers(&mut self) -> &mut dyn crate::Wallpapers {

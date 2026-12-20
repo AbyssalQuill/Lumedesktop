@@ -6,6 +6,7 @@
 //! * `mouse`: the low-level mouse hook (outside clicks, the summon edge).
 //! * `system`, `controls`, `wlan`, `wmi`, `privacy`: the control center's
 //!   switches and levels, read on a worker only while it is open.
+//! * `performance`: the load reading, sampled on its own thread while asked.
 //! * `genie`: windows pouring into and out of dock icons (D42).
 //! * `worker`, `programs`, `shell`, `backdrop`: slow work off the UI thread.
 //! * `text_input`: keys, typed text, the IME and the clipboard.
@@ -33,6 +34,7 @@ mod menus;
 mod monitors;
 mod mouse;
 mod notices;
+mod performance;
 mod privacy;
 mod programs;
 mod shell;

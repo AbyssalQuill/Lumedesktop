@@ -52,6 +52,7 @@ pub struct WinHost {
     pub notices: crate::notices::WinNotices,
     pub wallpapers: crate::wallpaper::WinWallpapers,
     pub taskbar: crate::taskbar::WinTaskbar,
+    pub performance: crate::performance::Sampler,
 }
 
 impl WinHost {
@@ -80,6 +81,7 @@ impl WinHost {
             notices,
             wallpapers,
             taskbar: crate::taskbar::WinTaskbar::default(),
+            performance: crate::performance::Sampler::default(),
         }
     }
 
@@ -295,6 +297,10 @@ impl Host for WinHost {
 
     fn epoch_millis(&self) -> i64 {
         crate::clockwall::epoch_millis()
+    }
+
+    fn performance(&mut self) -> Option<lume_platform::performance::Snapshot> {
+        self.performance.latest()
     }
 
     fn backdrop_luminance(&self, rect: Rect) -> Option<f32> {

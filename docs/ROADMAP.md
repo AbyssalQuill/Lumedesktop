@@ -77,5 +77,8 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
       task editor (`lume-todo-editor`).
     - ✓ (compiles, not yet run) The calendar's to-do board (样式三) and
       items in its day cells (D62).
-    - Next: notes,
+    - ✓ (compiles, not yet run) The performance widget
+      (`lume-performance`, D63).
+    - Next: weather (then the island's weather line), notes (needs the
+      WebView2 host),
       weather, performance, then desktop icons and the organizer.

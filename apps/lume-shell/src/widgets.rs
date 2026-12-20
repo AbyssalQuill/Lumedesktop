@@ -8,6 +8,7 @@ use lume_almanac::AlmanacWidget;
 use lume_calendar_widget::Calendar;
 use lume_clock::Clock;
 use lume_countdown::CountdownWidget;
+use lume_performance::PerformanceWidget;
 use lume_platform::{Event, Host};
 use lume_pomodoro::PomodoroWidget;
 use lume_today_todo::TodayTodoWidget;
@@ -213,25 +214,30 @@ impl Widgets {
                 data_dir.join("calendar-preferences.json"),
                 0x400,
             )),
+            Box::new(Kind::<TodayTodoWidget>::new(
+                "待办清单",
+                data_dir.join("today-todo-preferences.json"),
+                0x600,
+            )),
             Box::new(Kind::<AlmanacWidget>::new(
                 "黄历",
                 data_dir.join("almanac-preferences.json"),
                 0x500,
             )),
-            Box::new(Kind::<TodayTodoWidget>::new(
-                "今日待办",
-                data_dir.join("today-todo-preferences.json"),
-                0x600,
-            )),
-            Box::new(Kind::<CountdownWidget>::new(
-                "倒数日",
-                data_dir.join("countdown-preferences.json"),
-                0x200,
+            Box::new(Kind::<PerformanceWidget>::new(
+                "性能",
+                data_dir.join("performance-preferences.json"),
+                0x700,
             )),
             Box::new(Kind::<PomodoroWidget>::new(
                 "番茄钟",
                 data_dir.join("pomodoro-preferences.json"),
                 0x300,
+            )),
+            Box::new(Kind::<CountdownWidget>::new(
+                "倒数日",
+                data_dir.join("countdown-preferences.json"),
+                0x200,
             )),
         ];
         Self {

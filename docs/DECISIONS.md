@@ -578,3 +578,19 @@ the board looks at the clock every 15 seconds. The original's agenda pane
 for spacious and split had no button to open it (its rect was never laid
 out), so it only appeared when a reminder opened a task; it comes back
 with island reminders.
+
+**D63. The performance widget (`lume-performance`).** The original's 性能
+panel in its three styles: four meters in two columns (with the strip's
+own sizes below 196 high), three ring gauges open at the bottom with the
+rates below, and three nested rings in a square, the gauges and rings in
+the chosen colour. The style and colour stay in
+`performance-preferences.json.look`. The numbers are the original's:
+CPU from `GetSystemTimes` across every processor group, memory from
+`GlobalMemoryStatusEx`, the network from the physical adapters that are
+up, and the GPU as the busiest adapter-and-engine group of the PDH GPU
+Engine counter (process instances summed and capped at 100). The math is
+in `lume_platform::performance`; the Windows backend samples on a thread
+of its own once a second while the widget keeps asking, keeps the PDH
+query only while it does, and retries a failed query after 30 s. Three
+seconds without a reading show 暂不可用. The 桌面组件 menu now lists the
+widgets in the original catalog's order, with 待办清单 for the to-do list.
