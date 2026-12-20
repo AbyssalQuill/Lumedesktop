@@ -332,3 +332,51 @@ opening Explorer's own overflow next to it, and a second click closes it
 password field needed it. Kit crates depend on `lume-platform` for keys and
 events and, like features, contain no `unsafe`.
 
+**D47. The island keeps the original's look on a fixed stage.** Sizes
+(idle 120 × 30, compact 236 × 34, expanded 372 × 182, notice 340 × 62, all
+× 0.86 / 1.2 / 1.4), the five springs (stiffness and damping per axis,
+scaled by the speed and bounce settings), the droplet entrance, auto-hide
+to a 6-DIP sliver, hover-expand, the cover, bars, progress and controls
+are the original's (`island_window.cpp`). Changes:
+* One surface per monitor, a fixed stage at the top that never resizes;
+  the island moves and grows inside it and only its rect takes input. The
+  original resized and moved its window every frame and composed the glass
+  on a second path, which tore and left white blocks (#84, #85, #87).
+* No mouse hook: an opened island folds after the pointer leaves (0.45 s
+  when hover opened it, else 3.5 s), so the expanded island never stalls the
+  cursor (#82).
+* The outline is a path of four Béziers that blend between the capsule and
+  the hanging shape with concave shoulders; the platform fills it with
+  antialiasing. The original rasterized a signed distance per pixel per
+  frame on the CPU; the distance survives only for hit testing.
+* Glass islands (liquid, frosted, acrylic) float as capsules: the glass
+  shaders take rounded rects. The hanging shape is the black island's.
+* Media comes from the system session (D48 below for its reads), so there
+  is no spectrum: the bars keep the original's synthetic beat for other
+  players. Clicking the cover brings the player forward (new).
+* The compact side widgets and the expanded workspace (calendar, to-dos,
+  clock, countdown, system) are not drawn yet: the original's current
+  release turns the side widgets off at run time, and the workspace cards
+  come with the widgets (step 10). Their saved keys are kept untouched.
+
+**D48. Media and notices are platform feeds.** `lume_platform::Media` and
+`Notices` are read on a media worker of their own in the MTA. The session
+manager's and every session's change events only flag a read; one read
+runs at a time, a `WinRT` wait never passes 2 s, and the cover is decoded
+(160 px square, with its accent colour) only when the track changes.
+The shown session is the system's current one while it plays, else any
+that plays, else the current one, so a paused browser tab no longer hides
+the music app that is playing (#119). A player that reports no timeline
+gets no time and no progress bar (never a clock Lume started).
+Notices come from a table of sources (`NoticeSource`): QQ by its toasts
+through `UserNotificationListener`, polled every 2 s because its change
+event needs package identity, and by its taskbar flash while the listener
+is not allowed; WeChat, which sends no toasts, by its flash, once per 30 s.
+Message text is passed on only with "message preview" on. Clicking a
+notice brings its sender forward, including a main window hidden to the
+notification area, and otherwise starts it by its app id (#45, #131).
+
+**D49. No remote island messages.** The once-a-minute download of
+`messages.json` from the original's server is gone with the other removed
+online features (login, wallpaper downloads, built-in music, update check).
+

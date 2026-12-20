@@ -56,6 +56,19 @@ pub enum Job {
     },
     /// List the paired Bluetooth devices.
     Devices,
+    /// Follow the media session or stop (sent by the UI).
+    MediaWatch(bool),
+    /// The worker's own form of `MediaWatch(true)`: events re-enter here.
+    MediaStart(Sender<Job>),
+    /// Something in the session changed: read it.
+    MediaRead,
+    /// Sessions came or went: follow the new list.
+    MediaSessions,
+    MediaCommand(lume_platform::MediaCommand),
+    /// Read new toasts from these sources.
+    Toasts(Vec<lume_platform::NoticeSource>),
+    /// Bring a program forward: its executables or app id, or a window.
+    Activate(Vec<String>, Option<isize>),
 }
 
 #[derive(Debug)]
@@ -73,6 +86,9 @@ pub enum Done {
     /// A read: `true` when it was a scheduled read, not a change's.
     System(Box<lume_platform::SystemState>, bool),
     Devices(Vec<lume_platform::Device>, bool),
+    /// The media session's state; `None` when nothing plays.
+    Media(Option<crate::media::Read>),
+    Toasts(lume_platform::NoticeAccess, Vec<crate::notices::Toast>),
 }
 
 #[derive(Debug, Clone)]
@@ -81,6 +97,7 @@ pub struct Workers {
     action: Sender<Job>,
     system: Sender<Job>,
     bluetooth: Sender<Job>,
+    media: Sender<Job>,
     pub done: Arc<Mutex<Vec<Done>>>,
 }
 
@@ -101,13 +118,28 @@ impl Workers {
             action: spawn("lume-action-worker", Arc::clone(&done), false),
             system: spawn("lume-system-worker", Arc::clone(&done), true),
             bluetooth: spawn("lume-bluetooth-worker", Arc::clone(&done), true),
+            media: spawn("lume-media-worker", Arc::clone(&done), true),
             done,
         }
     }
 
     pub fn send(&self, job: Job) {
+        let job = match job {
+            Job::MediaWatch(true) => Job::MediaStart(self.media.clone()),
+            other => other,
+        };
         let queue = match job {
-            Job::Launch(..) | Job::Recycle(_) | Job::Reveal(_) | Job::Place { .. } => &self.action,
+            Job::Launch(..)
+            | Job::Recycle(_)
+            | Job::Reveal(_)
+            | Job::Place { .. }
+            | Job::Activate(..) => &self.action,
+            Job::MediaWatch(_)
+            | Job::MediaStart(_)
+            | Job::MediaRead
+            | Job::MediaSessions
+            | Job::MediaCommand(_)
+            | Job::Toasts(_) => &self.media,
             Job::SystemRead { .. } | Job::SystemSet { .. } => &self.system,
             Job::Devices => &self.bluetooth,
             _ => &self.shell,
@@ -133,6 +165,8 @@ fn run(rx: &Receiver<Job>, done: &Mutex<Vec<Done>>, notify: isize, mta: bool) {
     }
     let mut programs = crate::programs::Tracker::default();
     let mut controls = crate::controls::Controls::default();
+    let mut media = crate::media::Watcher::default();
+    let mut listener = crate::notices::Listener::default();
     while let Ok(job) = rx.recv() {
         let result = match job {
             Job::Describe(path) => {
@@ -192,6 +226,25 @@ fn run(rx: &Receiver<Job>, done: &Mutex<Vec<Done>>, notify: isize, mta: bool) {
                     Box::new(controls.read(&display, brightness, networks)),
                     false,
                 ))
+            }
+            Job::MediaWatch(_) => Some(Done::Media(media.watch(None))),
+            Job::MediaStart(requeue) => Some(Done::Media(media.watch(Some(requeue)))),
+            Job::MediaRead => Some(Done::Media(media.read())),
+            Job::MediaSessions => {
+                media.subscribe();
+                None
+            }
+            Job::MediaCommand(command) => {
+                media.command(command);
+                None
+            }
+            Job::Toasts(sources) => {
+                let (access, toasts) = listener.poll(&sources);
+                Some(Done::Toasts(access, toasts))
+            }
+            Job::Activate(apps, window) => {
+                crate::activate::app(&apps, window);
+                None
             }
             Job::Devices => {
                 let (devices, incomplete) = crate::controls::bluetooth_devices();

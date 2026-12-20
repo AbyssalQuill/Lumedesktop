@@ -36,7 +36,7 @@ lumedesktop/
    └─ features/                   组件层：一个组件一个 crate，互相不直接依赖
       ├─ lume-dock/               Dock（核心、窗口预览、唤出、多屏、材质已完成）       ✱
       ├─ lume-launchpad/          启动台：搜索、分页、收纳、Dock 弹层、拖出              ✓
-      ├─ lume-island/             灵动岛：媒体、通知、提醒、工具                        ○
+      ├─ lume-island/             灵动岛：媒体、通知（提醒和工具页在 8b）              ✓
       ├─ lume-control-center/     控制中心：开关、音量亮度、Wi-Fi 和蓝牙列表            ✓
       ├─ lume-wallpaper/          壁纸：图片、视频（mpv）、锁屏静帧                    ○
       ├─ lume-taskbar/            任务栏透明（调用 TranslucentTB 核心）               ○

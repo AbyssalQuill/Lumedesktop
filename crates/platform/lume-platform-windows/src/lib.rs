@@ -16,6 +16,7 @@
 //! exception is file dragging, whose `DragOver` needs an answer at once.
 #![cfg(windows)]
 
+mod activate;
 mod apps;
 mod backdrop;
 mod clock;
@@ -25,9 +26,11 @@ mod genie;
 mod gfx;
 mod host;
 mod material;
+mod media;
 mod menus;
 mod monitors;
 mod mouse;
+mod notices;
 mod privacy;
 mod programs;
 mod shell;
@@ -68,12 +71,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, GetClassNameW,
     GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowRect, HTTRANSPARENT, IDC_ARROW,
     KillTimer, LoadCursorW, MA_ACTIVATE, MA_NOACTIVATE, MSG, PostQuitMessage, RegisterClassExW,
-    RegisterWindowMessageW, SetTimer, TranslateMessage, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WM_CAPTURECHANGED, WM_CLOSE, WM_DISPLAYCHANGE, WM_DRAWITEM,
-    WM_ENDSESSION, WM_HOTKEY, WM_INITMENUPOPUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
-    WM_MBUTTONUP, WM_MEASUREITEM, WM_MENUCHAR, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NCHITTEST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW,
-    WS_EX_NOACTIVATE, WS_POPUP,
+    RegisterShellHookWindow, RegisterWindowMessageW, SetTimer, TranslateMessage, WINDOW_EX_STYLE,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CAPTURECHANGED, WM_CLOSE, WM_DISPLAYCHANGE,
+    WM_DRAWITEM, WM_ENDSESSION, WM_HOTKEY, WM_INITMENUPOPUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MEASUREITEM, WM_MENUCHAR, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_NCHITTEST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER,
+    WNDCLASSEXW, WS_EX_NOACTIVATE, WS_POPUP,
 };
 use windows_core::w;
 
@@ -94,6 +97,10 @@ enum Msg {
     Explorer,
     /// Read the control center's state again.
     SystemTick,
+    /// Read the toast list again.
+    NoticeTick,
+    /// A window flashed on the taskbar.
+    Flash(isize),
 }
 
 struct Runtime {
@@ -110,11 +117,14 @@ thread_local! {
     static POINTER: RefCell<HashMap<isize, (bool, bool)>> = RefCell::new(HashMap::new());
     static OWNER: Cell<isize> = const { Cell::new(0) };
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
+    static SHELL_HOOK: Cell<u32> = const { Cell::new(0) };
     static MEASURE: RefCell<Option<*mut gfx::Gfx>> = const { RefCell::new(None) };
 }
 
 const TIMER_PROGRAMS: usize = 1;
 const TIMER_FOREGROUND: usize = 2;
+/// `HSHELL_FLASH`: a window asks for attention.
+const HSHELL_FLASH: usize = 0x8006;
 /// Timer ids from here up belong to `Host::set_timer`.
 pub(crate) const FIRST_APP_TIMER: usize = 0x1000;
 
@@ -221,6 +231,11 @@ pub fn run(app: Box<dyn App>) -> Result<(), PlatformError> {
     .map_err(|e| util::os(&e, "create host window"))?;
     OWNER.set(owner.0 as isize);
     TASKBAR_CREATED.set(unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) });
+    // Taskbar flashes reach the island as notices (D48).
+    unsafe {
+        SHELL_HOOK.set(RegisterWindowMessageW(w!("SHELLHOOK")));
+        let _ = RegisterShellHookWindow(owner);
+    }
 
     let gfx = gfx::Gfx::new().map_err(|e| util::os(&e, "create graphics devices"))?;
     let workers = worker::Workers::start(owner);
@@ -298,6 +313,12 @@ fn handle(rt: &mut Runtime, m: Msg) {
         Msg::Worker => worker_results(rt),
         Msg::Programs => rt.host.apps.workers.send(worker::Job::Programs),
         Msg::SystemTick => rt.host.system.tick(),
+        Msg::NoticeTick => rt.host.notices.tick(),
+        Msg::Flash(window) => {
+            if rt.host.notices.flash(HWND(window as _), util::now()) {
+                rt.app.event(&mut rt.host, &Event::NoticesArrived);
+            }
+        }
         Msg::Backdrop => rt.host.request_backdrop(),
         Msg::Explorer => {
             rt.host.apps.invalidate();
@@ -381,6 +402,28 @@ fn worker_results(rt: &mut Runtime) {
             Done::System(state, full) => {
                 rt.host.system.read_done(*state, full);
                 rt.app.event(&mut rt.host, &Event::SystemChanged);
+            }
+            Done::Media(read) => {
+                let gfx = &mut rt.host.gfx;
+                let next_image = &mut rt.host.apps.next_image;
+                let (changed, released) = rt.host.media.apply(read, |px, mut pixels| {
+                    let bitmap = gfx.bitmap(px, px, &mut pixels).ok()?;
+                    let id = lume_scene::ImageId(*next_image);
+                    *next_image += 1;
+                    gfx.images.insert(id, bitmap);
+                    Some(id)
+                });
+                if let Some(id) = released {
+                    rt.host.gfx.images.remove(&id);
+                }
+                if changed {
+                    rt.app.event(&mut rt.host, &Event::MediaChanged);
+                }
+            }
+            Done::Toasts(access, toasts) => {
+                if rt.host.notices.toasts(access, toasts) {
+                    rt.app.event(&mut rt.host, &Event::NoticesArrived);
+                }
             }
             Done::Devices(devices, incomplete) => {
                 rt.host.system.devices_done(devices, incomplete);
@@ -527,6 +570,7 @@ unsafe extern "system" fn host_proc(
                 TIMER_PROGRAMS => queue(Msg::Programs),
                 TIMER_FOREGROUND => queue(Msg::Foreground),
                 system::TIMER_SYSTEM => queue(Msg::SystemTick),
+                notices::TIMER_NOTICES => queue(Msg::NoticeTick),
                 mouse::TIMER_EDGE => {
                     if let Some(monitor) = mouse::rested() {
                         post(Event::EdgeTouched { monitor });
@@ -548,6 +592,11 @@ unsafe extern "system" fn host_proc(
         },
         WM_DISPLAYCHANGE => queue(Msg::Monitors),
         WM_CLOSE | WM_ENDSESSION => unsafe { PostQuitMessage(0) },
+        m if m != 0 && m == SHELL_HOOK.get() => {
+            if wparam.0 == HSHELL_FLASH {
+                queue(Msg::Flash(lparam.0));
+            }
+        }
         m if m != 0 && m == TASKBAR_CREATED.get() => {
             // Explorer restarted: work areas and the desktop host changed.
             queue(Msg::Monitors);

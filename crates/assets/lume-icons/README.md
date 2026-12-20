@@ -8,6 +8,7 @@ Lume's own icons, replacing the original dock's black PNG tiles.
 | `tray` | notification area: three dots over a chevron |
 | `control-center` | two sliders with knobs at opposite ends |
 | `recycle-bin` | bin with lid |
+| `bell` | the island's notice when the app sends no icon |
 
 Rules for every icon:
 

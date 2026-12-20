@@ -11,9 +11,10 @@ use lume_motion::Motion;
 use lume_scene::{ImageId, Scene};
 
 use crate::{
-    Apps, DesktopItem, DropEffect, Genie, Host, Hotkey, HotkeyId, Layer, Menu, Monitor, MonitorId,
-    PlatformError, Program, SettingsPage, ShellCommand, SurfaceId, SurfaceSpec, System,
-    SystemChange, SystemDetail, SystemState, TargetInfo, TimerId, WindowId,
+    Apps, DesktopItem, DropEffect, Genie, Host, Hotkey, HotkeyId, Layer, Media, MediaCommand, Menu,
+    Monitor, MonitorId, Notice, NoticeAccess, NoticeSource, Notices, NowPlaying, PlatformError,
+    Program, SettingsPage, ShellCommand, SurfaceId, SurfaceSpec, System, SystemChange,
+    SystemDetail, SystemState, TargetInfo, TimerId, WindowId,
 };
 
 /// A computer with every control, recording what was asked of it.
@@ -54,6 +55,60 @@ impl System for HeadlessSystem {
     fn open_settings(&mut self, page: SettingsPage) -> bool {
         self.opened.push(page);
         true
+    }
+}
+
+/// A media session a test sets up; commands are recorded.
+#[derive(Debug, Default)]
+pub struct HeadlessMedia {
+    pub playing: Option<NowPlaying>,
+    pub watching: bool,
+    pub commands: Vec<MediaCommand>,
+}
+
+impl Media for HeadlessMedia {
+    fn now_playing(&self) -> Option<&NowPlaying> {
+        self.playing.as_ref()
+    }
+
+    fn watch(&mut self, on: bool) {
+        self.watching = on;
+    }
+
+    fn command(&mut self, command: MediaCommand) {
+        if command == MediaCommand::Toggle
+            && let Some(p) = &mut self.playing
+        {
+            p.playing = !p.playing;
+        }
+        self.commands.push(command);
+    }
+}
+
+/// Notices a test queues; opened tokens are recorded.
+#[derive(Debug, Default)]
+pub struct HeadlessNotices {
+    pub sources: Vec<NoticeSource>,
+    pub access: NoticeAccess,
+    pub queue: Vec<Notice>,
+    pub opened: Vec<u64>,
+}
+
+impl Notices for HeadlessNotices {
+    fn watch(&mut self, sources: &[NoticeSource]) {
+        self.sources = sources.to_vec();
+    }
+
+    fn access(&self) -> NoticeAccess {
+        self.access
+    }
+
+    fn take(&mut self) -> Vec<Notice> {
+        std::mem::take(&mut self.queue)
+    }
+
+    fn open(&mut self, token: u64) {
+        self.opened.push(token);
     }
 }
 
@@ -199,6 +254,10 @@ pub struct HeadlessHost {
     /// The edge watched for summons.
     pub edge_watch: Option<Edge>,
     pub system: HeadlessSystem,
+    pub media: HeadlessMedia,
+    pub notices: HeadlessNotices,
+    /// What [`Host::now`] answers; tests move it.
+    pub clock: f64,
     pub quit: bool,
     frame_requested: bool,
     next_surface: u32,
@@ -244,6 +303,9 @@ impl HeadlessHost {
             genies: Vec::new(),
             edge_watch: None,
             system: HeadlessSystem::default(),
+            media: HeadlessMedia::default(),
+            notices: HeadlessNotices::default(),
+            clock: 0.0,
             quit: false,
             frame_requested: false,
             next_surface: 1,
@@ -444,6 +506,18 @@ impl Host for HeadlessHost {
 
     fn apps(&mut self) -> &mut dyn Apps {
         &mut self.apps
+    }
+
+    fn media(&mut self) -> &mut dyn Media {
+        &mut self.media
+    }
+
+    fn notices(&mut self) -> &mut dyn Notices {
+        &mut self.notices
+    }
+
+    fn now(&self) -> f64 {
+        self.clock
     }
 
     fn recycle(&mut self, paths: &[PathBuf]) {

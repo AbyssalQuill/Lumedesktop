@@ -134,6 +134,22 @@ pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -
                     fill_attr(*fill)
                 );
             }
+            Op::Path { path, fill } => {
+                let mut d = String::new();
+                for el in path {
+                    let _ = match el {
+                        crate::PathEl::MoveTo(p) => write!(d, "M{:.2} {:.2}", p.x, p.y),
+                        crate::PathEl::LineTo(p) => write!(d, "L{:.2} {:.2}", p.x, p.y),
+                        crate::PathEl::CubicTo(a, b, p) => write!(
+                            d,
+                            "C{:.2} {:.2} {:.2} {:.2} {:.2} {:.2}",
+                            a.x, a.y, b.x, b.y, p.x, p.y
+                        ),
+                        crate::PathEl::Close => write!(d, "Z"),
+                    };
+                }
+                let _ = write!(out, r#"<path d="{d}" {}/>"#, fill_attr(*fill));
+            }
             Op::Icon { rect, icon } => {
                 let inner = icons(icon.id)
                     .unwrap_or(r#"<rect x="4" y="4" width="16" height="16" rx="4"/>"#);

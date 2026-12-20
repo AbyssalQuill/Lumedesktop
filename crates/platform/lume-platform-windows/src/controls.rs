@@ -54,7 +54,7 @@ const DEADLINE: Duration = Duration::from_secs(2);
 const DEVICES_DEADLINE: Duration = Duration::from_secs(3);
 
 /// Waits for a `WinRT` operation until `deadline`; cancels it after.
-fn wait<T: windows_core::RuntimeType + 'static>(
+pub(crate) fn wait<T: windows_core::RuntimeType + 'static>(
     op: &windows_future::IAsyncOperation<T>,
     deadline: Instant,
 ) -> Option<T> {

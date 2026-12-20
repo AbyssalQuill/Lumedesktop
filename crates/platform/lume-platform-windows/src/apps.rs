@@ -45,7 +45,7 @@ pub struct WinApps {
     pending_targets: RefCell<HashSet<String>>,
     pub icons: HashMap<(String, u32), Option<ImageId>>,
     pending_icons: HashSet<(String, u32)>,
-    next_image: u64,
+    pub(crate) next_image: u64,
 }
 
 impl WinApps {

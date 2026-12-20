@@ -253,6 +253,7 @@ dependencies = [
  "lume-dock",
  "lume-geometry",
  "lume-icons",
+ "lume-island",
  "lume-launchpad",
  "lume-motion",
  "lume-platform",
@@ -275,6 +276,19 @@ version = "0.1.0"
 [[package]]
 name = "lume-icons"
 version = "0.1.0"
+
+[[package]]
+name = "lume-island"
+version = "0.1.0"
+dependencies = [
+ "lume-geometry",
+ "lume-icons",
+ "lume-motion",
+ "lume-platform",
+ "lume-scene",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "lume-launchpad"
@@ -353,10 +367,12 @@ dependencies = [
  "lume-control-center",
  "lume-dock",
  "lume-geometry",
+ "lume-island",
  "lume-launchpad",
  "lume-platform",
  "lume-platform-windows",
  "lume-scene",
+ "serde",
 ]
 
 [[package]]

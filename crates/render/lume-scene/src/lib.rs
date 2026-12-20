@@ -153,6 +153,16 @@ pub struct TextStyle {
     pub align: Align,
 }
 
+/// One step of a [`Op::Path`] outline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PathEl {
+    MoveTo(Point),
+    LineTo(Point),
+    /// A cubic Bézier through two control points to the end point.
+    CubicTo(Point, Point, Point),
+    Close,
+}
+
 /// Which way a reflection runs away from its image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Toward {
@@ -209,6 +219,11 @@ pub enum Op {
     },
     Ellipse {
         rect: Rect,
+        fill: Color,
+    },
+    /// A filled outline (the island's shoulders).
+    Path {
+        path: Vec<PathEl>,
         fill: Color,
     },
     Icon {

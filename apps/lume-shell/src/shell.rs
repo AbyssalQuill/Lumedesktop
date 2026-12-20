@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use crate::islands::Islands;
 use lume_config::Loaded;
 use lume_control_center::{ControlCenter, ControlCenterConfig};
 use lume_dock::{Dock, DockConfig, DockRequest, PlateMaterial, Preferences};
@@ -73,6 +74,7 @@ pub struct Shell {
     /// The dock's collection popup (the same feature, compact).
     collections: Launchpad,
     control_center: ControlCenter,
+    islands: Islands,
     summon: Option<HotkeyId>,
     prefs_path: PathBuf,
     lume_exe: PathBuf,
@@ -92,6 +94,7 @@ impl Shell {
                 lume_dock::prefs::Shelf::default(),
             ),
             control_center: ControlCenter::new(ControlCenterConfig::default()),
+            islands: Islands::new(data_dir),
             summon: None,
             prefs_path: data_dir.join("dock-preferences.json"),
             lume_exe,
@@ -234,6 +237,10 @@ impl Shell {
             kept.push(dock);
         }
         self.docks = kept;
+        let island = self.islands.is_on();
+        for dock in &mut self.docks {
+            dock.set_island(island);
+        }
     }
 
     /// Registers the summon shortcut from the settings (or drops it).
@@ -354,6 +361,13 @@ impl Shell {
                     self.collections.close(host);
                     self.control_center.close(host);
                 }
+                DockRequest::ToggleIsland => {
+                    self.islands.toggle(host);
+                    let on = self.islands.is_on();
+                    for dock in &mut self.docks {
+                        dock.set_island(on);
+                    }
+                }
                 // The manager window is a later roadmap step.
                 other => eprintln!("[lume] not available yet: {other:?}"),
             }
@@ -393,6 +407,7 @@ impl App for Shell {
         self.control_center = ControlCenter::new(ControlCenterConfig {
             material: material(&self.prefs),
         });
+        self.islands.start(host);
         self.arrange(host);
         self.register_summon(host);
     }
@@ -428,6 +443,7 @@ impl App for Shell {
         self.collections.event(host, event);
         self.launchpad_requests(host, true);
         self.control_center.event(host, event);
+        self.islands.event(host, event);
         if *event == Event::Exit && self.prefs.enabled {
             let _ = lume_config::save(&self.prefs_path, &self.prefs);
         }
@@ -571,6 +587,54 @@ mod tests {
         );
         shell.handle(&mut host, 0, vec![DockRequest::HideOverlays]);
         assert!(!shell.control_center.is_open());
+    }
+
+    #[test]
+    fn the_dock_menu_switches_the_island_and_notices_reach_every_screen() {
+        let dir = temp("island");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("dynamic-island-preferences-display.json"),
+            r#"{"version":1,"screen":0,"countdownTitle":"考试"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("dynamic-island-preferences-notifications.json"),
+            r#"{"version":1,"preferences":{"messagesWeChat":true}}"#,
+        )
+        .unwrap();
+        let mut host = two_monitors();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+        assert!(shell.islands.islands().is_empty(), "off by default");
+        shell.handle(&mut host, 0, vec![DockRequest::ToggleIsland]);
+        assert_eq!(shell.islands.islands().len(), 2, "one per screen");
+        assert!(host.media.watching);
+        assert_eq!(host.notices.sources[0].key, "wechat");
+        let saved = std::fs::read_to_string(dir.join("dynamic-island-preferences.json")).unwrap();
+        assert!(saved.contains("\"enabled\": true"), "{saved}");
+        host.notices.queue.push(lume_platform::Notice {
+            source: "wechat".into(),
+            app: "微信".into(),
+            title: String::new(),
+            body: String::new(),
+            icon: None,
+            token: 4,
+        });
+        shell.event(&mut host, &Event::NoticesArrived);
+        let shown = host
+            .surfaces
+            .values()
+            .filter(|s| s.spec.name == "island" && s.spec.layer == Layer::Overlay)
+            .count();
+        assert_eq!(shown, 2);
+        shell.handle(&mut host, 0, vec![DockRequest::ToggleIsland]);
+        assert!(shell.islands.islands().is_empty());
+        assert!(!host.media.watching && host.notices.sources.is_empty());
+        // The keys this build does not use survive.
+        let display =
+            std::fs::read_to_string(dir.join("dynamic-island-preferences-display.json")).unwrap();
+        assert!(display.contains("考试"));
     }
 
     #[test]

@@ -14,7 +14,10 @@
 //! up as cached data plus a change event, so no call here may block.
 
 pub mod headless;
+pub mod media;
 pub mod system;
+
+pub use media::{Media, MediaCommand, Notice, NoticeAccess, NoticeSource, Notices, NowPlaying};
 
 pub use system::{
     Choice, Device, HotspotBlock, JoinStatus, Network, SettingsPage, Switch, System, SystemChange,
@@ -249,6 +252,10 @@ pub enum Event {
         token: u32,
         dropped: bool,
     },
+    /// The media session or what it plays changed ([`Host::media`]).
+    MediaChanged,
+    /// Notices are waiting in [`Notices::take`].
+    NoticesArrived,
     /// A [`Host::recycle`] call finished.
     Recycled {
         ok: bool,
@@ -517,6 +524,12 @@ pub trait Host {
     fn drag_out(&mut self, surface: SurfaceId, paths: &[PathBuf], token: u32);
 
     fn apps(&mut self) -> &mut dyn Apps;
+    /// The system media session.
+    fn media(&mut self) -> &mut dyn Media;
+    /// Other programs' notifications.
+    fn notices(&mut self) -> &mut dyn Notices;
+    /// Seconds on the clock that [`Event::Frame`] uses.
+    fn now(&self) -> f64;
     /// Radios, sound, brightness and the rest of the control center's.
     fn system(&mut self) -> &mut dyn System;
     /// Moves paths to the Recycle Bin in the background; the outcome arrives

@@ -11,6 +11,7 @@ publish.workspace = true
 lume-control-center.workspace = true
 lume-dock.workspace = true
 lume-icons.workspace = true
+lume-island.workspace = true
 lume-launchpad.workspace = true
 lume-motion.workspace = true
 lume-shelf.workspace = true

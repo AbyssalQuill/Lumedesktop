@@ -9,10 +9,11 @@
 use std::collections::HashMap;
 
 use lume_geometry::Rect;
-use lume_scene::{Align, Color, IconRef, ImageId, Material, Op, Scene, Toward};
+use lume_scene::{Align, Color, IconRef, ImageId, Material, Op, PathEl, Scene, Toward};
 use windows::Win32::Foundation::{HMODULE, POINT};
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_GRADIENT_STOP,
+    D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_BEZIER_SEGMENT, D2D1_COLOR_F,
+    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP,
     D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::{
@@ -98,6 +99,51 @@ fn rect(r: Rect) -> D2D_RECT_F {
         right: r.right(),
         bottom: r.bottom(),
     }
+}
+
+fn v2(p: lume_geometry::Point) -> Vector2 {
+    Vector2 { X: p.x, Y: p.y }
+}
+
+/// Builds a Direct2D geometry from a scene path; every figure is filled.
+fn path_geometry(
+    dc: &ID2D1DeviceContext,
+    path: &[PathEl],
+) -> Result<windows::Win32::Graphics::Direct2D::ID2D1PathGeometry> {
+    let geometry = unsafe { dc.GetFactory()?.CreatePathGeometry()? };
+    let sink = unsafe { geometry.Open()? };
+    let mut open = false;
+    for el in path {
+        unsafe {
+            match *el {
+                PathEl::MoveTo(p) => {
+                    if open {
+                        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                    }
+                    sink.BeginFigure(v2(p), D2D1_FIGURE_BEGIN_FILLED);
+                    open = true;
+                }
+                PathEl::LineTo(p) if open => sink.AddLine(v2(p)),
+                PathEl::CubicTo(a, b, p) if open => sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                    point1: v2(a),
+                    point2: v2(b),
+                    point3: v2(p),
+                }),
+                PathEl::Close if open => {
+                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                    open = false;
+                }
+                _ => {}
+            }
+        }
+    }
+    unsafe {
+        if open {
+            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+        }
+        sink.Close()?;
+    }
+    Ok(geometry)
 }
 
 fn rounded(r: Rect, radius: f32) -> D2D1_ROUNDED_RECT {
@@ -476,6 +522,11 @@ impl Gfx {
                     self.solid(*fill),
                 );
             },
+            Op::Path { path, fill } => {
+                if let Ok(geometry) = path_geometry(&dc, path) {
+                    unsafe { dc.FillGeometry(&geometry, self.solid(*fill), None) };
+                }
+            }
             Op::Icon { rect: r, icon } => {
                 let px = (r.width() * scale).round().max(1.0) as u32;
                 if let Some(bitmap) = self.glyph(*icon, px) {

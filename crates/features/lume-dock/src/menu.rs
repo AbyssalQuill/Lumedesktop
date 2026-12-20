@@ -27,6 +27,7 @@ const SETTINGS: u32 = 8;
 const DISABLE: u32 = 9;
 const RENAME_COLLECTION: u32 = 10;
 const DELETE_COLLECTION: u32 = 11;
+const ISLAND: u32 = 12;
 const MATERIAL: u32 = 20; // + 0..=3
 
 const MATERIALS: [(PlateMaterial, &str); 4] = [
@@ -65,6 +66,12 @@ impl Dock {
     fn common(&self, out: &mut Vec<MenuItem>, material_label: &str) {
         out.push(action(NEW_COLLECTION, "新建收纳"));
         out.push(self.material_menu(material_label));
+        // Until the settings page exists, the island is switched here.
+        out.push(MenuItem::Action {
+            id: ISLAND,
+            label: "灵动岛".into(),
+            checked: self.island,
+        });
         if !self.prefs.show_start_menu {
             out.push(action(ADD_START, "添加开始菜单"));
         }
@@ -177,6 +184,10 @@ impl Dock {
                 changed = false;
             }
             (DISABLE, ..) => self.prefs.enabled = false,
+            (ISLAND, ..) => {
+                self.requests.push(DockRequest::ToggleIsland);
+                changed = false;
+            }
             (RENAME_COLLECTION, Some(i), Some(item)) => {
                 self.requests.push(DockRequest::RenameCollection {
                     id: item.path.to_string_lossy().into_owned(),

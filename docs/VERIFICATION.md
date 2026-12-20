@@ -6,7 +6,7 @@ What has been checked, and how. Updated with every milestone.
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | 115 tests pass (geometry, motion, config, shelf, scene, icons, material, dock, launchpad, shell) |
+| `cargo test --workspace` | 132 tests pass (geometry, motion, config, shelf, scene, icons, material, dock, launchpad, control center, island, shell) |
 | `cargo clippy --workspace --all-targets` (pedantic) | clean |
 | `cargo clippy --workspace --target x86_64-pc-windows-msvc` | clean, including the Windows backend and `lume.exe` |
 | `lume-material` outline constants | equal to the original C++ (`studio-shape.h`, built with g++) for four lens sizes and DPIs |
@@ -50,6 +50,10 @@ every Win32/COM signature, but not behavior. Untested on a real machine:
 - the glass shaders compiling at run time and drawing through Direct3D 11
   into a DirectComposition surface under the content; the wallpaper texture
   for each placement mode; acrylic on the real wallpaper;
+- the island: the media session reads and their events, cover decoding,
+  the toast listener's permission prompt and polling, `HSHELL_FLASH` from
+  the shell hook, bringing a hidden QQ or WeChat window forward, and the
+  path outline through Direct2D;
 - keyboard focus on the launchpad (`SetForegroundWindow` after a dock click
   or the hotkey), keys and text, the IME (composition window hidden,
   candidates under the caret), the clipboard, and the desktop folder scan.

@@ -62,6 +62,8 @@ pub enum DockRequest {
     OpenManager,
     /// Open the manager on the dock settings page.
     OpenSettings,
+    /// Switch the dynamic island on or off.
+    ToggleIsland,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -141,6 +143,8 @@ pub(crate) struct Layout {
 #[derive(Debug)]
 pub struct Dock {
     pub(crate) prefs: Preferences,
+    /// Whether the island is on, for the menu's check mark.
+    pub(crate) island: bool,
     config: DockConfig,
     pub(crate) items: Vec<Item>,
     pub(crate) motion: Vec<ItemMotion>,
@@ -193,6 +197,7 @@ pub struct Dock {
 impl Dock {
     pub fn new(prefs: Preferences, config: DockConfig) -> Self {
         Self {
+            island: false,
             prefs: prefs.normalized(),
             config,
             items: Vec::new(),
@@ -260,6 +265,11 @@ impl Dock {
     }
 
     /// Replaces the preferences (changed in settings or by another dock).
+    /// Tells the dock whether the island is on (its menu shows it).
+    pub fn set_island(&mut self, on: bool) {
+        self.island = on;
+    }
+
     pub fn set_prefs(&mut self, host: &mut dyn Host, prefs: Preferences) {
         self.prefs = prefs.normalized();
         self.place(host);

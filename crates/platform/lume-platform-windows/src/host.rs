@@ -47,11 +47,15 @@ pub struct WinHost {
     pub fullscreen: HashMap<MonitorId, bool>,
     pub genies: crate::genie::Genies,
     pub system: crate::system::WinSystem,
+    pub media: crate::media::WinMedia,
+    pub notices: crate::notices::WinNotices,
 }
 
 impl WinHost {
     pub fn new(gfx: Gfx, apps: WinApps, clock: Clock, owner: HWND) -> Self {
         let system = crate::system::WinSystem::new(apps.workers.clone(), owner);
+        let media = crate::media::WinMedia::new(apps.workers.clone());
+        let notices = crate::notices::WinNotices::new(apps.workers.clone(), owner);
         Self {
             gfx,
             displays: monitors::enumerate(),
@@ -67,6 +71,8 @@ impl WinHost {
             fullscreen: HashMap::new(),
             genies: crate::genie::Genies::default(),
             system,
+            media,
+            notices,
         }
     }
 
@@ -446,6 +452,18 @@ impl Host for WinHost {
             .unwrap_or(self.owner);
         let dropped = crate::shell::drag_out(owner, paths);
         crate::post(lume_platform::Event::DraggedOut { token, dropped });
+    }
+
+    fn media(&mut self) -> &mut dyn lume_platform::Media {
+        &mut self.media
+    }
+
+    fn notices(&mut self) -> &mut dyn lume_platform::Notices {
+        &mut self.notices
+    }
+
+    fn now(&self) -> f64 {
+        crate::util::now()
     }
 
     fn system(&mut self) -> &mut dyn lume_platform::System {

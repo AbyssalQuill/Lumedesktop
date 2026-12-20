@@ -29,6 +29,7 @@ fn main() {
     std::fs::create_dir_all(&out).expect("output folder");
     genie_frames(&out.join("genie"));
     control_center(&out);
+    island(&out);
     for (name, luminance, wallpaper) in [
         ("dark", 0.2, Color::rgb(0x2b, 0x3a, 0x4a)),
         ("light", 0.9, Color::rgb(0xe9, 0xed, 0xf2)),
@@ -426,6 +427,60 @@ fn control_center(out: &Path) {
         cc.scene(),
         Color::rgb(0x2b, 0x3a, 0x4a),
     );
+}
+
+/// The island: playing, opened, and showing a notice (hanging shape).
+fn island(out: &Path) {
+    use lume_island::{Display, Island, Shape};
+    use lume_platform::{Notice, NowPlaying};
+    let mut host = HeadlessHost::new();
+    host.media.playing = Some(NowPlaying {
+        app: "Spotify.exe".into(),
+        title: "晴天".into(),
+        artist: "周杰伦 · 叶惠美".into(),
+        playing: true,
+        position: Some(84.0),
+        duration: 269.0,
+        read_at: 0.0,
+        artwork: None,
+        accent: None,
+        can_previous: true,
+        can_next: true,
+    });
+    let display = Display {
+        shape: Shape::Standard,
+        auto_hide: false,
+        ..Display::default()
+    };
+    let mut island = Island::new(display, host.monitors[0].clone());
+    island.start(&mut host);
+    let settle = |island: &mut Island, host: &mut HeadlessHost| {
+        while host.take_frame_request() {
+            host.clock += 1.0 / 60.0;
+            let time = host.clock;
+            island.event(host, &Event::Frame { time });
+        }
+    };
+    settle(&mut island, &mut host);
+    let wallpaper = Color::rgb(0x2b, 0x3a, 0x4a);
+    write(&out.join("island-compact"), island.scene(), wallpaper);
+    island.expand(&mut host, true);
+    settle(&mut island, &mut host);
+    write(&out.join("island-expanded"), island.scene(), wallpaper);
+    island.expand(&mut host, false);
+    island.show_notice(
+        &mut host,
+        Notice {
+            source: "qq".into(),
+            app: "QQ".into(),
+            title: "小林：今晚一起吃饭吗？".into(),
+            body: String::new(),
+            icon: None,
+            token: 1,
+        },
+    );
+    settle(&mut island, &mut host);
+    write(&out.join("island-notice"), island.scene(), wallpaper);
 }
 
 /// The genie (D42) as the compositor draws it: each frame's strips of a

@@ -16,6 +16,7 @@ pub const ALL: &[(&str, &str)] = &[
     ("airplane", include_str!("../svg/airplane.svg")),
     ("back", include_str!("../svg/back.svg")),
     ("battery", include_str!("../svg/battery.svg")),
+    ("bell", include_str!("../svg/bell.svg")),
     ("bluetooth", include_str!("../svg/bluetooth.svg")),
     ("check", include_str!("../svg/check.svg")),
     ("chevron-down", include_str!("../svg/chevron-down.svg")),
@@ -44,6 +45,7 @@ pub mod id {
     pub const AIRPLANE: &str = "airplane";
     pub const BACK: &str = "back";
     pub const BATTERY: &str = "battery";
+    pub const BELL: &str = "bell";
     pub const BLUETOOTH: &str = "bluetooth";
     pub const CHECK: &str = "check";
     pub const CHEVRON_DOWN: &str = "chevron-down";

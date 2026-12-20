@@ -10,6 +10,9 @@ The Windows backend: `run(app)` drives an `App` with real windows.
 | `gfx.rs`, `svg.rs` | Direct2D renderer for `Scene`s, text, glyph and image caches |
 | `clock.rs` | frame pacing with `DwmFlush`, sleeping while idle |
 | `mouse.rs` | the one low-level mouse hook, only while needed: outside clicks, the summon edge |
+| `media.rs` | the system media session on its own MTA worker: reads, covers, commands (D48) |
+| `notices.rs` | toasts through the notification listener, taskbar flashes, notice targets (D48) |
+| `activate.rs` | bringing a notice's sender or the player forward, tray-hidden windows included |
 | `genie.rs` | windows pouring into and out of dock icons as DWM thumbnail strips (D42) |
 | `text_input.rs` | keys, text, the IME and the clipboard |
 | `worker.rs` | background threads (shell questions, user actions) |

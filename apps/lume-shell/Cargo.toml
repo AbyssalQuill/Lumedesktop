@@ -16,9 +16,11 @@ lume-config.workspace = true
 lume-control-center.workspace = true
 lume-dock.workspace = true
 lume-geometry.workspace = true
+lume-island.workspace = true
 lume-launchpad.workspace = true
 lume-scene.workspace = true
 lume-platform.workspace = true
+serde.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 lume-platform-windows.workspace = true

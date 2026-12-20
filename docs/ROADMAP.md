@@ -41,7 +41,15 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
    output and display pickers, the Wi-Fi and Bluetooth pages with joining
    (#41, #72); the notification area keeps Explorer's own overflow, opened
    and closed again from the dock (#135, D45).
-8. Dynamic island (without remote messages; #45, #82, #87).
+8. ✓ (compiles, not yet run) Dynamic island (`lume-island`, D47–D49):
+   idle, compact and expanded media views, notices from QQ and WeChat, the
+   hanging and capsule shapes, auto-hide, hover-expand, fullscreen
+   stepping aside, one per monitor or every monitor; switched from the
+   dock's menu until the settings page exists. Without remote messages
+   (#45, #82, #84, #85, #87, #119, #131).
+8b. Island reminders (to-dos, water, standing, sleep, off-work), the
+   notice history and the clipboard and file-stash pages, with the widgets'
+   data (step 10).
 9. Wallpaper (images, mpv video, lock-screen still; #31, #58, #61) and
    taskbar (#1, #19, #73, #116).
 10. Desktop icons, organizer and widgets (#4, #16, #18, #159, #163), settings
