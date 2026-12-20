@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+lume-calendar.workspace = true
 lume-geometry.workspace = true
 lume-motion.workspace = true
 lume-scene.workspace = true

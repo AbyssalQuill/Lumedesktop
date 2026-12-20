@@ -13,6 +13,7 @@ pub struct Board {
     /// Edges lit on a widget by another one's drag.
     lit: BTreeMap<u32, u8>,
     dirty: Vec<u32>,
+    data_changed: bool,
 }
 
 impl Board {
@@ -24,6 +25,21 @@ impl Board {
             self.rects.remove(&key);
             self.lit.remove(&key);
         }
+    }
+
+    /// Shared data (the to-do list) changed: every widget redraws, and
+    /// those that show it read it again.
+    pub fn data_changed(&mut self) {
+        self.data_changed = true;
+    }
+
+    pub fn take_data_changed(&mut self) -> bool {
+        std::mem::take(&mut self.data_changed)
+    }
+
+    /// Every widget on the board.
+    pub fn keys(&self) -> Vec<u32> {
+        self.rects.keys().copied().collect()
     }
 
     /// Everyone else, with their keys.

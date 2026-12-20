@@ -164,6 +164,8 @@ pub trait Content: std::fmt::Debug {
     const NAME: &'static str;
     /// 新建<kind> in its menu, `None` when it cannot be added again.
     const CREATE: Option<&'static str>;
+    /// Offers 普通 (the solid panel) in 材质设置.
+    const SOLID: bool = false;
     /// The smallest size it can be resized to (the largest is 720 × 720).
     const MIN: Size = Size {
         width: MIN,
@@ -199,6 +201,21 @@ pub trait Content: std::fmt::Debug {
     fn press(&mut self, _at: Option<Point>, _size: Size) -> bool {
         false
     }
+    /// Its own items at the top of the menu, for a right-click at `at`.
+    fn menu(&self, _at: Point, _size: Size) -> Vec<MenuItem> {
+        Vec::new()
+    }
+    /// One of its own menu items was chosen; `true` when it was its own.
+    fn chose(&mut self, _host: &mut dyn Host, _id: u32) -> bool {
+        false
+    }
+    /// What it asks of the shell ([`Request::EditTodo`]) or the board
+    /// ([`Request::DataChanged`]) since last asked.
+    fn take_requests(&mut self) -> Vec<Request> {
+        Vec::new()
+    }
+    /// Shared data may have changed: read it again if so.
+    fn reread(&mut self, _host: &mut dyn Host) {}
     /// The wheel turned over `at` (lines); `true` to draw again.
     fn scroll(&mut self, _host: &dyn Host, _at: Point, _dx: f32, _dy: f32, _size: Size) -> bool {
         false
@@ -400,7 +417,7 @@ impl<C: Content> Panel<C> {
 
     fn show_menu(&self, host: &mut dyn Host, at: Point) {
         let Some(surface) = self.surface else { return };
-        let mut items = Vec::new();
+        let mut items = self.content.menu(at, self.frame.bounds().size);
         if let Some(label) = C::CREATE {
             items.push(menu::create(label));
         }
@@ -419,7 +436,7 @@ impl<C: Content> Panel<C> {
                     .collect(),
             });
         }
-        items.push(menu::materials(self.prefs.material, false));
+        items.push(menu::materials(self.prefs.material, C::SOLID));
         items.extend(menu::panel_tail(self.prefs.locked));
         host.show_menu(
             surface,
@@ -451,6 +468,11 @@ impl<C: Content> Panel<C> {
                 return;
             }
         }
+        if self.content.chose(host, id) {
+            self.refresh(host, board);
+            self.drain(board);
+            return;
+        }
         match menu::decode(id) {
             Some(Common::Create) => self.requests.push(Request::Create),
             Some(Common::Settings) => self.requests.push(Request::OpenSettings),
@@ -468,6 +490,17 @@ impl<C: Content> Panel<C> {
                 self.draw(host, board);
             }
             None => {}
+        }
+    }
+
+    /// Passes on what the content asked for.
+    fn drain(&mut self, board: &mut Board) {
+        for r in self.content.take_requests() {
+            if r == Request::DataChanged {
+                board.data_changed();
+            } else {
+                self.requests.push(r);
+            }
         }
     }
 
@@ -516,6 +549,7 @@ impl<C: Content> Widget for Panel<C> {
                         } else if released {
                             self.draw(host, board);
                         }
+                        self.drain(board);
                         return;
                     }
                     PointerEvent::Cancel if self.pressed => {
@@ -599,6 +633,7 @@ impl<C: Content> Widget for Panel<C> {
     }
 
     fn redraw(&mut self, host: &mut dyn Host, board: &Board) {
+        self.content.reread(host);
         self.draw(host, board);
     }
 

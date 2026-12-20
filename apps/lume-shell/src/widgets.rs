@@ -10,6 +10,7 @@ use lume_clock::Clock;
 use lume_countdown::CountdownWidget;
 use lume_platform::{Event, Host};
 use lume_pomodoro::PomodoroWidget;
+use lume_today_todo::TodayTodoWidget;
 use lume_widget::{Board, Instance, Request, instances};
 
 /// One kind: the first widget at the kind's file, the copies added with
@@ -119,6 +120,11 @@ impl<W: Instance> Kind<W> {
                     Request::Closed => closed.push(*slot),
                     // The settings page is a later roadmap step.
                     Request::OpenSettings => eprintln!("[lume] settings are not available yet"),
+                    // The board carries it (`Board::data_changed`).
+                    Request::DataChanged => {}
+                    Request::EditTodo { .. } => {
+                        eprintln!("[lume] the to-do editor is not available yet");
+                    }
                 }
             }
         }
@@ -207,6 +213,11 @@ impl Widgets {
                 data_dir.join("almanac-preferences.json"),
                 0x500,
             )),
+            Box::new(Kind::<TodayTodoWidget>::new(
+                "今日待办",
+                data_dir.join("today-todo-preferences.json"),
+                0x600,
+            )),
             Box::new(Kind::<CountdownWidget>::new(
                 "倒数日",
                 data_dir.join("countdown-preferences.json"),
@@ -252,7 +263,11 @@ impl Widgets {
         for kind in &mut self.kinds {
             kind.event(host, &mut self.board, event);
         }
-        let dirty = self.board.take_dirty();
+        let mut dirty = self.board.take_dirty();
+        // The to-do list changed: everyone shows it again.
+        if self.board.take_data_changed() {
+            dirty = self.board.keys();
+        }
         if !dirty.is_empty() {
             for kind in &mut self.kinds {
                 kind.redraw(host, &self.board, &dirty);

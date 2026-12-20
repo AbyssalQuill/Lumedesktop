@@ -15,9 +15,10 @@ pub mod store;
 pub mod time;
 pub mod view;
 
+pub use lume_calendar::zone::ZoneClock;
 pub use model::{Color, Error, Patch, Reminder, Subtask, Task};
 pub use store::{Command, Source, Store};
-pub use time::{Clock, LocalDateTime, Millis, Recurrence, Schedule, ZoneClock};
+pub use time::{Clock, LocalDateTime, Millis, Recurrence, Schedule};
 
 #[cfg(test)]
 mod tests;

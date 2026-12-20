@@ -35,6 +35,10 @@ pub enum Command {
 
 #[derive(Debug)]
 pub struct Store {
+    dir: PathBuf,
+    /// When the file was last written, as read or written here: another
+    /// widget's change shows as a newer time.
+    stamp: Option<std::time::SystemTime>,
     path: PathBuf,
     state: State,
     writable: bool,
@@ -54,6 +58,8 @@ impl Store {
     pub fn open(dir: &Path, clock: &dyn Clock) -> Self {
         let path = dir.join("todo-data.json");
         let mut store = Self {
+            dir: dir.to_path_buf(),
+            stamp: modified(&path),
             path: path.clone(),
             state: State::default(),
             writable: false,
@@ -124,6 +130,15 @@ impl Store {
         store
     }
 
+    /// Reads the file again if someone else changed it; `true` if so.
+    pub fn refresh(&mut self, clock: &dyn Clock) -> bool {
+        if modified(&self.path) == self.stamp {
+            return false;
+        }
+        *self = Self::open(&self.dir.clone(), clock);
+        true
+    }
+
     pub fn source(&self) -> Source {
         self.source
     }
@@ -146,6 +161,7 @@ impl Store {
         clock: &dyn Clock,
         new_id: &mut dyn FnMut() -> String,
     ) -> Result<bool, Error> {
+        self.refresh(clock);
         if !self.writable {
             return Err(Error::ReadOnly);
         }
@@ -234,6 +250,7 @@ impl Store {
         }
         // Committed: the backup is best effort.
         self.state = state;
+        self.stamp = modified(&self.path);
         self.last = stamp;
         self.source = Source::Primary;
         let backup = sibling(&self.path, ".bak.tmp");
@@ -244,6 +261,10 @@ impl Store {
         }
         Ok(true)
     }
+}
+
+fn modified(path: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
 fn state_has(state: &State, id: &str) -> bool {

@@ -379,6 +379,7 @@ dependencies = [
 name = "lume-platform"
 version = "0.1.0"
 dependencies = [
+ "lume-calendar",
  "lume-geometry",
  "lume-motion",
  "lume-scene",
@@ -450,6 +451,7 @@ dependencies = [
  "lume-pomodoro",
  "lume-scene",
  "lume-taskbar",
+ "lume-today-todo",
  "lume-wallpaper",
  "lume-widget",
  "serde",
@@ -463,6 +465,18 @@ dependencies = [
  "lume-platform",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "lume-today-todo"
+version = "0.1.0"
+dependencies = [
+ "lume-calendar",
+ "lume-geometry",
+ "lume-platform",
+ "lume-scene",
+ "lume-todo",
+ "lume-widget",
 ]
 
 [[package]]
@@ -487,6 +501,7 @@ dependencies = [
 name = "lume-widget"
 version = "0.1.0"
 dependencies = [
+ "lume-calendar",
  "lume-geometry",
  "lume-platform",
  "lume-scene",

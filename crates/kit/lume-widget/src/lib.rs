@@ -37,7 +37,7 @@ pub mod edges {
 }
 
 /// What a widget asks of the shell.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     /// 新建: another widget of this kind.
     Create,
@@ -45,6 +45,13 @@ pub enum Request {
     OpenSettings,
     /// 关闭组件: this one is off; the shell may drop it.
     Closed,
+    /// Shared data changed (the to-do list): the others redraw.
+    DataChanged,
+    /// Open the to-do editor on this task (`None`: a new one on `day`).
+    EditTodo {
+        task: Option<String>,
+        day: lume_calendar::Date,
+    },
 }
 
 /// One desktop widget, as the shell drives it: events in, requests out.

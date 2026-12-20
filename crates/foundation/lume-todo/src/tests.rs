@@ -2,9 +2,9 @@ use lume_calendar::Date;
 
 use crate::model::{Patch, Reminder, Subtask};
 use crate::store::{Command, Source, Store};
-use crate::time::{
-    Clock, Frequency, LocalDateTime, Recurrence, Rules, Schedule, Switch, ZoneClock,
-};
+use lume_calendar::zone::{Rules, Switch, ZoneClock};
+
+use crate::time::{Clock, Frequency, LocalDateTime, Recurrence, Schedule};
 use crate::view::{Days, schedule_text};
 
 /// Asia/Shanghai: UTC+8 all year.

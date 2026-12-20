@@ -1,0 +1,19 @@
+[package]
+name = "lume-today-todo"
+description = "The today to-do widget (今日待办): today's items from the shared to-do list, ticked off in place."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lume-calendar.workspace = true
+lume-geometry.workspace = true
+lume-platform.workspace = true
+lume-scene.workspace = true
+lume-todo.workspace = true
+lume-widget.workspace = true
+
+[lints]
+workspace = true
