@@ -12,7 +12,7 @@ use lume_geometry::{Edge, Point, Rect, Size};
 use lume_icons::id as glyph;
 use lume_motion::{Motion, smoothstep};
 use lume_platform::Host;
-use lume_scene::{Acrylic, Align, Color, IconRef, Material, Op, Scene, TextStyle, Toward};
+use lume_scene::{Acrylic, Align, Color, IconRef, Material, Op, Optics, Scene, TextStyle, Toward};
 
 use crate::dock::{Dock, DropTarget};
 use crate::items::{Item, Kind};
@@ -84,6 +84,7 @@ impl Dock {
             rect: f.rect(self.plate_rect()),
             radius,
             material,
+            optics: Optics::Dock,
         });
 
         let hovered = self

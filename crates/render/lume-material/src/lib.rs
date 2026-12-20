@@ -19,7 +19,7 @@ pub mod placement;
 mod settings;
 pub mod shape;
 
-pub use constants::{GLASS_CONSTANTS_SIZE, GlassConstants, GlassKind, Lens};
+pub use constants::{GLASS_CONSTANTS_SIZE, GlassConstants, GlassKind, Lens, Optics};
 pub use settings::{GlassSettings, MAX_SHADOW_REACH};
 
 /// HLSL sources, compiled at run time (`vs_5_0` / `ps_5_0`, entry `main`).

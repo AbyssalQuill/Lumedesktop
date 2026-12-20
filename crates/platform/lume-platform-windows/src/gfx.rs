@@ -68,6 +68,10 @@ pub struct Gfx {
     formats: HashMap<(u32, u16, bool), IDWriteTextFormat>,
     glyphs: HashMap<(&'static str, u32, Color, Option<Color>), ID2D1Bitmap1>,
     pub images: HashMap<ImageId, ID2D1Bitmap1>,
+    /// Saved transforms and scales of open `PushTransform`s.
+    transforms: Vec<(Matrix3x2, f32)>,
+    /// Product of the open transforms' scales (for raster sizes).
+    nested_scale: f32,
 }
 
 impl std::fmt::Debug for Gfx {
@@ -168,6 +172,8 @@ impl Gfx {
             formats: HashMap::new(),
             glyphs: HashMap::new(),
             images: HashMap::new(),
+            transforms: Vec::new(),
+            nested_scale: 1.0,
         })
     }
 
@@ -318,8 +324,10 @@ impl Gfx {
             dc.Clear(Some(&color(Color::TRANSPARENT)));
         }
         let mut layers = 0;
+        self.transforms.clear();
+        self.nested_scale = 1.0;
         for op in scene.ops() {
-            self.op(op, scale, &mut layers, extras);
+            self.op(op, scale * self.nested_scale, &mut layers, extras);
         }
         for _ in 0..layers {
             unsafe { dc.PopLayer() };
@@ -341,6 +349,7 @@ impl Gfx {
                 rect: r,
                 radius,
                 material,
+                ..
             } => {
                 match material {
                     // Drawn by the surface's glass layer.
@@ -543,6 +552,31 @@ impl Gfx {
             }
             // Drawn by DWM over the surface (`Surface::sync_thumbnails`).
             Op::Thumbnail { .. } => {}
+            Op::GlassPanel { rect: r, radius } => {
+                if !extras.glass_drawn {
+                    let radius = radius.unwrap_or(r.width().min(r.height()) / 2.0);
+                    unsafe {
+                        dc.FillRoundedRectangle(
+                            &rounded(*r, radius),
+                            self.solid(Color::rgba(255, 255, 255, 30)),
+                        );
+                    }
+                }
+            }
+            Op::PushTransform { scale: k, offset } => {
+                let mut current = Matrix3x2::default();
+                unsafe { dc.GetTransform(&mut current) };
+                self.transforms.push((current, self.nested_scale));
+                self.nested_scale *= k;
+                let local = Matrix3x2::scale(*k, *k) * Matrix3x2::translation(offset.dx, offset.dy);
+                unsafe { dc.SetTransform(&(local * current)) };
+            }
+            Op::PopTransform => {
+                if let Some((saved, nested)) = self.transforms.pop() {
+                    self.nested_scale = nested;
+                    unsafe { dc.SetTransform(&saved) };
+                }
+            }
             Op::PopOpacity => {
                 if *layers > 0 {
                     unsafe { dc.PopLayer() };

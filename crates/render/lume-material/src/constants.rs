@@ -16,6 +16,34 @@ pub enum GlassKind {
     Frosted,
 }
 
+/// The optical profile: how the frosted shader tints and how thick liquid
+/// glass looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Optics {
+    /// Profile 3: the dock (and the liquid launchpad). Cool frosted tint,
+    /// wide kernel, thickness 0.55.
+    Dock,
+    /// Profile 1: desktop widgets and the frosted launchpad.
+    Widget,
+}
+
+impl Optics {
+    fn profile(self) -> f32 {
+        match self {
+            Self::Dock => 3.0,
+            Self::Widget => 1.0,
+        }
+    }
+
+    /// `optical.z` for the profile (`material_engine.cpp:575`).
+    fn thickness(self) -> f32 {
+        match self {
+            Self::Dock => 0.55,
+            Self::Widget => 1.0,
+        }
+    }
+}
+
 /// Where a lens is, in physical screen pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lens {
@@ -32,9 +60,6 @@ pub struct Lens {
     /// Physical px per DIP.
     pub dpi: f32,
 }
-
-/// Profile 3: the dock's optics (cool frosted tint, wide kernel).
-const DOCK_PROFILE: f32 = 3.0;
 
 /// The constant buffer, field for field. `to_bytes` gives the bytes to
 /// upload.
@@ -80,24 +105,26 @@ const SIZE: usize = GLASS_CONSTANTS_SIZE;
 impl GlassConstants {
     /// The dock's lens (`dock_window.cpp:794-823` → `DrawLens`).
     pub fn dock(kind: GlassKind, lens: &Lens, settings: &GlassSettings) -> Self {
-        let dpi = lens.dpi.max(0.5);
-        let corner = lens.corner_dip * dpi;
-        let mut c = Self {
-            surface_origin: [lens.surface.x(), lens.surface.y()],
-            surface_size: [lens.surface.width(), lens.surface.height()],
-            output_origin: [lens.output.x(), lens.output.y()],
-            output_size: [lens.output.width(), lens.output.height()],
-            lens_origin: [lens.body.x(), lens.body.y()],
-            lens_size: [lens.body.width(), lens.body.height()],
-            sample_bounds_min: [lens.sample_bounds.x(), lens.sample_bounds.y()],
-            sample_bounds_max: [
-                lens.sample_bounds.right() - 1.0,
-                lens.sample_bounds.bottom() - 1.0,
-            ],
-            // Thickness scale 0.55 for profiles above 2.5.
-            optical: [0.0, DOCK_PROFILE, 0.55, corner],
-            ..Self::default()
+        Self::lens(kind, Optics::Dock, lens, settings, true)
+    }
+
+    /// A glass body. Liquid glass always uses the dock's optics; frosted
+    /// glass uses `optics`. `neutral_shadow` keeps the liquid shadow grey
+    /// (the dock's).
+    pub fn lens(
+        kind: GlassKind,
+        optics: Optics,
+        lens: &Lens,
+        settings: &GlassSettings,
+        neutral_shadow: bool,
+    ) -> Self {
+        let optics = if kind == GlassKind::Liquid {
+            Optics::Dock
+        } else {
+            optics
         };
+        let mut c = Self::common(lens, optics);
+        let dpi = lens.dpi.max(0.5);
         let s = settings.sanitized();
         match kind {
             GlassKind::Liquid => {
@@ -155,7 +182,7 @@ impl GlassConstants {
                     s.dark_edge_fade / 100.0,
                     s.dark_edge_softness,
                     s.dark_edge_lighting / 100.0,
-                    1.0,
+                    if neutral_shadow { 1.0 } else { 0.0 },
                 ];
                 c.shadow = [
                     s.shadow_factor / 100.0,
@@ -181,6 +208,45 @@ impl GlassConstants {
             }
         }
         c
+    }
+
+    /// A frosted panel over a glass body (the launchpad's search field and
+    /// buttons; `DrawLens` with a disc). `radius_dip` `None` is a circle.
+    pub fn panel(optics: Optics, lens: &Lens, radius_dip: Option<f32>) -> Self {
+        let mut c = Self::common(lens, optics);
+        let dpi = lens.dpi.max(0.5);
+        c.effect = [
+            0.69,
+            0.18,
+            radius_dip.map_or(1.10, |r| -(r * dpi).max(0.001)),
+            dpi,
+        ];
+        c
+    }
+
+    /// Geometry shared by every lens.
+    fn common(lens: &Lens, optics: Optics) -> Self {
+        let dpi = lens.dpi.max(0.5);
+        Self {
+            surface_origin: [lens.surface.x(), lens.surface.y()],
+            surface_size: [lens.surface.width(), lens.surface.height()],
+            output_origin: [lens.output.x(), lens.output.y()],
+            output_size: [lens.output.width(), lens.output.height()],
+            lens_origin: [lens.body.x(), lens.body.y()],
+            lens_size: [lens.body.width(), lens.body.height()],
+            sample_bounds_min: [lens.sample_bounds.x(), lens.sample_bounds.y()],
+            sample_bounds_max: [
+                lens.sample_bounds.right() - 1.0,
+                lens.sample_bounds.bottom() - 1.0,
+            ],
+            optical: [
+                0.0,
+                optics.profile(),
+                optics.thickness(),
+                lens.corner_dip * dpi,
+            ],
+            ..Self::default()
+        }
     }
 
     /// How far around the body the lens draws (its shadow), physical px.

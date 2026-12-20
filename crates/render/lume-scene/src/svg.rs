@@ -39,6 +39,7 @@ pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -
                 rect,
                 radius,
                 material,
+                ..
             } => {
                 let fill = match material {
                     Material::LiquidGlass => Color::rgba(255, 255, 255, 46),
@@ -227,11 +228,28 @@ pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -
                 );
                 out.push_str("</g>");
             }
+            Op::GlassPanel { rect, radius } => {
+                let r = radius.unwrap_or(rect.width().min(rect.height()) / 2.0);
+                rect_el(
+                    &mut out,
+                    *rect,
+                    r,
+                    r##"fill="#fff" fill-opacity=".16" stroke="#fff" stroke-opacity=".25""##,
+                );
+            }
             Op::PushOpacity(a) => {
                 let _ = write!(out, r#"<g opacity="{a:.3}">"#);
                 depth += 1;
             }
-            Op::PopOpacity => {
+            Op::PushTransform { scale, offset } => {
+                let _ = write!(
+                    out,
+                    r#"<g transform="translate({:.2} {:.2}) scale({scale:.4})">"#,
+                    offset.dx, offset.dy
+                );
+                depth += 1;
+            }
+            Op::PopOpacity | Op::PopTransform => {
                 if depth > 0 {
                     depth -= 1;
                     out.push_str("</g>");

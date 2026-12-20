@@ -10,13 +10,13 @@
 
 use lume_geometry::Rect;
 use lume_material::acrylic::{self, AcrylicSettings, Pane};
-use lume_material::{GlassConstants, GlassKind, Lens};
+use lume_material::{GlassConstants, GlassKind, Lens, Optics};
 use lume_platform::{Layer, SurfaceId, SurfaceSpec};
-use lume_scene::{Material, Op, Scene};
+use lume_scene::{Material, Op, Optics as SceneOptics, Scene};
 use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use windows::Win32::Graphics::DirectComposition::{
-    IDCompositionSurface, IDCompositionTarget, IDCompositionVisual,
+    IDCompositionEffectGroup, IDCompositionSurface, IDCompositionTarget, IDCompositionVisual,
 };
 use windows::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
@@ -38,21 +38,106 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows_core::{Result, w};
 
 use crate::gfx::{Extras, Gfx};
-use crate::material::Materials;
+use crate::material::{Materials, Pass};
 
 /// What a glass layer was drawn for.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct GlassKey {
     kind: GlassKind,
+    optics: Optics,
     lens: Lens,
+    panels: Vec<(Lens, Option<f32>)>,
     generation: u64,
 }
 
 #[derive(Debug)]
 struct GlassLayer {
     visual: IDCompositionVisual,
+    /// Fades the glass with the backdrop's opacity without redrawing it.
+    fade: IDCompositionEffectGroup,
+    opacity: f32,
     surface: Option<(IDCompositionSurface, u32, u32)>,
     key: Option<GlassKey>,
+}
+
+/// A scene's glass in surface pixels.
+#[derive(Debug, Clone, PartialEq)]
+struct GlassScene {
+    kind: GlassKind,
+    optics: Optics,
+    body: Rect,
+    radius: f32,
+    panels: Vec<(Rect, Option<f32>)>,
+    opacity: f32,
+}
+
+impl GlassScene {
+    /// Follows the scene's transforms and opacities to its glass backdrop
+    /// and panels; `None` when the backdrop is not glass.
+    fn of(scene: &Scene, k: f32) -> Option<Self> {
+        // Current transform: p ↦ p·scale + (dx, dy), scene units → pixels.
+        let mut stack: Vec<(f32, f32, f32, f32)> = Vec::new();
+        let (mut scale, mut dx, mut dy, mut alpha) = (k, 0.0, 0.0, 1.0);
+        let map = |r: Rect, scale: f32, dx: f32, dy: f32| {
+            Rect::new(
+                r.x() * scale + dx,
+                r.y() * scale + dy,
+                r.width() * scale,
+                r.height() * scale,
+            )
+        };
+        let mut glass: Option<Self> = None;
+        for op in scene.ops() {
+            match op {
+                Op::PushTransform { scale: s, offset } => {
+                    stack.push((scale, dx, dy, alpha));
+                    dx += offset.dx * scale;
+                    dy += offset.dy * scale;
+                    scale *= s;
+                }
+                Op::PushOpacity(a) => {
+                    stack.push((scale, dx, dy, alpha));
+                    alpha *= a;
+                }
+                Op::PopTransform | Op::PopOpacity => {
+                    if let Some(saved) = stack.pop() {
+                        (scale, dx, dy, alpha) = saved;
+                    }
+                }
+                Op::Backdrop {
+                    rect,
+                    radius,
+                    material,
+                    optics,
+                } if glass.is_none() => {
+                    let kind = match material {
+                        Material::LiquidGlass => GlassKind::Liquid,
+                        Material::Frosted => GlassKind::Frosted,
+                        _ => return None,
+                    };
+                    glass = Some(Self {
+                        kind,
+                        optics: match optics {
+                            SceneOptics::Dock => Optics::Dock,
+                            SceneOptics::Widget => Optics::Widget,
+                        },
+                        body: map(*rect, scale, dx, dy),
+                        radius: radius * scale,
+                        panels: Vec::new(),
+                        opacity: alpha,
+                    });
+                }
+                Op::GlassPanel { rect, radius } => {
+                    if let Some(g) = &mut glass {
+                        g.panels
+                            .push((map(*rect, scale, dx, dy), radius.map(|r| r * scale)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        glass
+    }
 }
 
 /// What an acrylic pane was painted for.
@@ -299,10 +384,11 @@ impl Surface {
                 rect,
                 radius,
                 material,
+                ..
             } => Some((*rect, *radius, *material)),
             _ => None,
         });
-        let (glass, glass_redrawn) = self.update_glass(gfx, materials, backdrop, (w, h), k)?;
+        let (glass, glass_redrawn) = self.update_glass(gfx, materials, scene, (w, h), k)?;
         let acrylic_changed = self.update_acrylic(gfx, materials, backdrop, k)?;
         let content_changed = self.last.as_ref() != Some(scene)
             || acrylic_changed
@@ -346,67 +432,86 @@ impl Surface {
         Ok(())
     }
 
-    /// Draws the glass lens for a glass backdrop. Returns whether glass is
-    /// shown (so the content skips its stand-in) and whether it was redrawn.
+    /// Draws the scene's glass (its backdrop lens and any panels). Returns
+    /// whether glass is shown (so the content skips its stand-in) and
+    /// whether the glass layer changed.
     fn update_glass(
         &mut self,
         gfx: &Gfx,
         materials: &mut Materials,
-        backdrop: Option<(Rect, f32, Material)>,
+        scene: &Scene,
         (w, h): (u32, u32),
         k: f32,
     ) -> Result<(bool, bool)> {
-        let kind = match backdrop {
-            Some((_, _, Material::LiquidGlass)) => Some(GlassKind::Liquid),
-            Some((_, _, Material::Frosted)) => Some(GlassKind::Frosted),
-            _ => None,
-        };
-        let (Some(kind), Some((rect, radius, _))) = (kind, backdrop) else {
+        let Some(glass) = GlassScene::of(scene, k) else {
             self.drop_glass();
             return Ok((false, false));
         };
         materials.glass_in_use = true;
         let p = self.physical;
-        let body = Rect::new(
-            p.x() + rect.x() * k,
-            p.y() + rect.y() * k,
-            rect.width() * k,
-            rect.height() * k,
-        );
+        let screen = |r: Rect| Rect::new(p.x() + r.x(), p.y() + r.y(), r.width(), r.height());
         let surface = Rect::new(p.x(), p.y(), w as f32, h as f32);
-        let corner_dip = radius * self.scene_scale;
+        let dpi = self.monitor_scale;
+        let corner_dip = glass.radius / dpi;
         let Some(pipeline) = materials.pipeline.as_ref() else {
             self.drop_glass();
             return Ok((false, false));
         };
-        let Some((lens, texture)) = materials.lens(surface, body, corner_dip, self.monitor_scale)
+        let Some((lens, texture)) = materials.lens(surface, screen(glass.body), corner_dip, dpi)
         else {
             materials.missing_texture = true;
             self.drop_glass();
             return Ok((false, false));
         };
+        let panels: Vec<(Lens, Option<f32>)> = glass
+            .panels
+            .iter()
+            .map(|(r, radius)| {
+                (
+                    Lens {
+                        body: screen(*r),
+                        ..lens
+                    },
+                    radius.map(|r| r / dpi),
+                )
+            })
+            .collect();
         let key = GlassKey {
-            kind,
+            kind: glass.kind,
+            optics: glass.optics,
             lens,
+            panels: panels.clone(),
             generation: materials.generation,
         };
         if self.glass.is_none() {
             let visual = unsafe { gfx.dcomp.CreateVisual()? };
-            unsafe { self.root.AddVisual(&visual, false, &self.content_visual)? };
+            let fade = unsafe { gfx.dcomp.CreateEffectGroup()? };
+            unsafe {
+                visual.SetEffect(&fade)?;
+                self.root.AddVisual(&visual, false, &self.content_visual)?;
+            }
             self.glass = Some(GlassLayer {
                 visual,
+                fade,
+                opacity: 1.0,
                 surface: None,
                 key: None,
             });
         }
         let layer = self.glass.as_mut().expect("created above");
+        let mut changed = false;
+        if (layer.opacity - glass.opacity).abs() > 0.001 {
+            unsafe { layer.fade.SetOpacity2(glass.opacity)? };
+            layer.opacity = glass.opacity;
+            changed = true;
+        }
         if layer.key.as_ref() == Some(&key)
             && layer
                 .surface
                 .as_ref()
                 .is_some_and(|(_, sw, sh)| (*sw, *sh) == (w, h))
         {
-            return Ok((true, false));
+            return Ok((true, changed));
         }
         if layer
             .surface
@@ -424,16 +529,33 @@ impl Surface {
             unsafe { layer.visual.SetContent(&target)? };
             layer.surface = Some((target, w, h));
         }
-        let constants = GlassConstants::dock(kind, &lens, &materials.settings);
-        let pad = GlassConstants::padding(kind, &materials.settings, self.monitor_scale);
-        let scissor = RECT {
+        let settings = &materials.settings;
+        let neutral = glass.optics == Optics::Dock;
+        let around = |body: Rect, pad: f32| RECT {
             left: (body.x() - pad - p.x()).floor() as i32,
             top: (body.y() - pad - p.y()).floor() as i32,
             right: (body.right() + pad - p.x()).ceil() as i32,
             bottom: (body.bottom() + pad - p.y()).ceil() as i32,
         };
+        let mut passes = vec![Pass {
+            kind: glass.kind,
+            constants: GlassConstants::lens(glass.kind, glass.optics, &lens, settings, neutral),
+            over: false,
+            scissor: around(
+                lens.body,
+                GlassConstants::padding(glass.kind, settings, dpi),
+            ),
+        }];
+        for (panel, radius) in &panels {
+            passes.push(Pass {
+                kind: GlassKind::Frosted,
+                constants: GlassConstants::panel(glass.optics, panel, *radius),
+                over: true,
+                scissor: around(panel.body, 34.0),
+            });
+        }
         let (target, _, _) = layer.surface.as_ref().expect("created above");
-        pipeline.draw(target, (w, h), kind, &constants, texture, scissor)?;
+        pipeline.draw(target, (w, h), texture, &passes)?;
         layer.key = Some(key);
         Ok((true, true))
     }

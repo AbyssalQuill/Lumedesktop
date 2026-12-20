@@ -111,6 +111,16 @@ pub enum Material {
     None,
 }
 
+/// Which optics a glass material uses (see `lume-material`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Optics {
+    /// The dock's: cool frosted tint, a neutral liquid shadow.
+    #[default]
+    Dock,
+    /// Desktop widgets' and the launchpad's.
+    Widget,
+}
+
 /// A vector icon from `lume-icons`, tinted at draw time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct IconRef {
@@ -156,11 +166,19 @@ pub enum Toward {
 /// [`Scene::scale`]).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
-    /// A glass shape filled with `material`.
+    /// A glass shape filled with `material`. At most one per scene.
     Backdrop {
         rect: Rect,
         radius: f32,
         material: Material,
+        optics: Optics,
+    },
+    /// A frosted panel set into the scene's glass (a search field, a round
+    /// button). `radius` `None` makes a circle. Drawn with the backdrop, so
+    /// it fades with the backdrop's opacity, not the content's.
+    GlassPanel {
+        rect: Rect,
+        radius: Option<f32>,
     },
     /// Soft drop shadow under a rounded rect.
     Shadow {
@@ -228,6 +246,13 @@ pub enum Op {
     /// Multiplies the alpha of everything until the matching `PopOpacity`.
     PushOpacity(f32),
     PopOpacity,
+    /// Scales by `scale` and then moves by `offset` everything until the
+    /// matching `PopTransform` (a panel growing open).
+    PushTransform {
+        scale: f32,
+        offset: Vector,
+    },
+    PopTransform,
 }
 
 /// An ordered list of drawing instructions for one surface.
