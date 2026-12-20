@@ -548,6 +548,29 @@ int main() {
         Check(!Decode(R"({"version":1,"enabled":false,"frosted":false,"pinned":[],"added":[],"summonShortcutCode":371})", reopened, key),
               "reserved Dock summon shortcut is rejected from preferences");
     }
+    {
+        // Wrapper/MSIX/batch shortcuts match running programs by unique executable/display stem.
+        const std::vector<std::string> wrapperPinned{
+            "C:\\Launchers\\SampleApp.exe",
+            "C:\\Users\\u\\Desktop\\CodeStudio.lnk",
+            "C:\\Windows\\System32\\cmd.exe"
+        };
+        const std::vector<std::string> wrapperTargets{
+            "C:\\Launchers\\SampleApp.exe",
+            "C:\\Windows\\System32\\cmd.exe",
+            "C:\\Windows\\System32\\cmd.exe"
+        };
+        const std::vector<RunningApp> running{
+            {"C:\\Program Files\\WindowsApps\\Vendor.SampleApp_1.0\\SampleApp.exe", "SampleApp"},
+            {"C:\\Apps\\CodeStudio\\CodeStudio.exe", "CodeStudio"}
+        };
+        const auto matched = DockItems(wrapperPinned, wrapperTargets, running, key);
+        Check(matched.size() == 8 &&
+              matched[2].running && matched[2].runningProgram == running[0].executable &&
+              matched[3].running && matched[3].runningProgram == running[1].executable &&
+              !matched[4].running,
+              "wrapper and cmd-launched shortcuts match running apps by stem while generic cmd does not");
+    }
     if (failures) return 1;
     std::cout << "dock model passed\n";
     return 0;
