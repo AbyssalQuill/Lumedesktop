@@ -532,3 +532,30 @@ ten-row table in code. It is a panel widget (D58) with the shared widget
 file, 400 × 190 by default, resized from 320 × 152; panels now take their
 own minimum size, and a panel without styles has no style submenu. It
 checks the date at least hourly and turns the page at midnight.
+
+**D61. To-do (`lume-todo`, `lume-today-todo`, `lume-todo-editor`).** The
+shared to-do list is the original's `todo-data.json` (version 1) under
+`todo-data/local`, the list the original kept when signed out; with
+sign-in gone it is the only one. Unknown keys, the outbox and the
+original's tag encoding of schedules and colour labels are kept, so a
+file written by the original reads back the same. A broken file is set
+aside as `.corrupt` and the backup is read; a newer version is left
+read-only. Writes go to a temporary file and are renamed over, then
+copied to the backup. Local time comes from the zone's own rules (the
+host gives each year's rules; `lume_calendar::zone` turns them into
+local time, with DST: a skipped minute is refused, a repeated one takes
+the earlier instant), so repeats and reminders land on the right wall
+time in any year. Every consumer opens its own store and re-reads it when
+the file changes; a change raises `DataChanged`, which redraws every
+widget. The today to-do widget (今日待办) lists today, repeats included,
+and ticks items off in place. The editor is the original's native task
+sheet (`TodoSheetWindow`), one at a time over the widget that asked for
+it, with the same fields, layout, colours and keys (Enter in the name
+saves, Enter in a step adds it, Ctrl+Enter saves anywhere, Esc closes);
+its date, time and choice cards are drawn on the sheet rather than as
+separate windows, the time card offers five-minute steps, and the
+"keep reminder" choice only appears for a task that has an old
+fixed-time reminder. Its rules (what a task shows as, which fields
+changed, the schedule from the form, the hint line) are
+`lume_todo::sheet`, tested without a window. The text field gained a
+length limit and a notes mode (line breaks, Up and Down).

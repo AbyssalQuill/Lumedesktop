@@ -34,6 +34,7 @@ lume-countdown = { path = "crates/features/lume-countdown" }
 lume-calendar-widget = { path = "crates/features/lume-calendar-widget" }
 lume-almanac = { path = "crates/features/lume-almanac" }
 lume-today-todo = { path = "crates/features/lume-today-todo" }
+lume-todo-editor = { path = "crates/features/lume-todo-editor" }
 lume-pomodoro = { path = "crates/features/lume-pomodoro" }
 lume-platform-windows = { path = "crates/platform/lume-platform-windows" }
 serde = { version = "1", features = ["derive"] }

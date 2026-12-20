@@ -1,0 +1,19 @@
+[package]
+name = "lume-todo-editor"
+description = "The to-do editor (添加任务 / 编辑任务): the task sheet the calendar, the to-do widgets and the island open."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lume-calendar.workspace = true
+lume-field.workspace = true
+lume-geometry.workspace = true
+lume-platform.workspace = true
+lume-scene.workspace = true
+lume-todo.workspace = true
+
+[lints]
+workspace = true

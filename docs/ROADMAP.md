@@ -73,5 +73,8 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
       the four squares, the month picker and the day tooltip. The to-do
       board (样式三) draws as split until the to-do module.
     - ✓ (compiles, not yet run) The almanac widget (`lume-almanac`, D60).
-    - Next: to-do (and the calendar's board), notes,
+    - ✓ (compiles, not yet run) To-do (D61): the shared list
+      (`lume-todo`), the today to-do widget (`lume-today-todo`) and the
+      task editor (`lume-todo-editor`).
+    - Next: the calendar's to-do board (样式三) and agenda, notes,
       weather, performance, then desktop icons and the organizer.

@@ -317,6 +317,8 @@ dependencies = [
  "lume-pomodoro",
  "lume-scene",
  "lume-shelf",
+ "lume-todo",
+ "lume-todo-editor",
  "lume-widget",
  "resvg",
 ]
@@ -452,6 +454,7 @@ dependencies = [
  "lume-scene",
  "lume-taskbar",
  "lume-today-todo",
+ "lume-todo-editor",
  "lume-wallpaper",
  "lume-widget",
  "serde",
@@ -485,6 +488,18 @@ version = "0.1.0"
 dependencies = [
  "lume-calendar",
  "serde_json",
+]
+
+[[package]]
+name = "lume-todo-editor"
+version = "0.1.0"
+dependencies = [
+ "lume-calendar",
+ "lume-field",
+ "lume-geometry",
+ "lume-platform",
+ "lume-scene",
+ "lume-todo",
 ]
 
 [[package]]

@@ -103,7 +103,8 @@ fn lists_today_ticks_items_off_and_tells_the_others() {
         w.take_requests(),
         [Request::EditTodo {
             task: None,
-            day: Date::new(2026, 12, 20)
+            day: Date::new(2026, 12, 20),
+            near: w.bounds(),
         }]
     );
     let _ = std::fs::remove_dir_all(&root);

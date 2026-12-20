@@ -495,7 +495,10 @@ impl<C: Content> Panel<C> {
 
     /// Passes on what the content asked for.
     fn drain(&mut self, board: &mut Board) {
-        for r in self.content.take_requests() {
+        for mut r in self.content.take_requests() {
+            if let Request::EditTodo { near, .. } = &mut r {
+                *near = self.frame.bounds();
+            }
             if r == Request::DataChanged {
                 board.data_changed();
             } else {

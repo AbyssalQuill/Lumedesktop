@@ -253,3 +253,80 @@ fn overlapping_blocks_share_lanes() {
     assert_eq!(lanes, [(0, 2), (1, 2), (0, 1)]);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn the_editor_form_round_trips_and_saves_only_changes() {
+    use crate::sheet::{Draft, Lead, Quick, leads};
+    let clock = shanghai();
+    let d = dir("sheet");
+    let mut store = Store::open(&d, &clock);
+    let now = at(&clock, 2026, 12, 20, 21, 0);
+    let mut n = 0;
+    let mut ids = || {
+        n += 1;
+        format!("id{n}")
+    };
+    let day = Date::new(2026, 12, 21);
+    // A new task: all day, so the schedule is the whole of the 21st.
+    let mut draft = Draft::fresh(day);
+    assert_eq!(
+        draft.commands(&Draft::fresh(day), None, &clock),
+        Err(crate::Error::InvalidTask)
+    );
+    draft.title = "交实验报告".into();
+    draft.lead = Lead::Before(30);
+    let add = draft.commands(&Draft::fresh(day), None, &clock).unwrap();
+    for c in &add {
+        store.dispatch(c, now, &clock, &mut ids).unwrap();
+    }
+    let task = store.tasks()[0].clone();
+    assert_eq!(task.schedule.map(|s| s.end - s.start), Some(86_400_000));
+    assert_eq!(Draft::of(&task, day, &clock), draft);
+    assert_eq!(
+        draft.hint(Date::new(2026, 12, 20)),
+        "全天 · 结束于 12月21日"
+    );
+    // An evening slot that runs past midnight on one day ends the next.
+    let original = draft.clone();
+    draft.all_day = false;
+    draft.start = (22, 0);
+    draft.end = (1, 30);
+    draft.completed = true;
+    assert_eq!(draft.hint(day), "今天 22:00 – 12月22日 01:30");
+    let save = draft.commands(&original, Some(&task.id), &clock).unwrap();
+    assert_eq!(save.len(), 2);
+    let Command::Update(_, patch) = &save[0] else {
+        panic!("{save:?}")
+    };
+    assert!(patch.title.is_none() && patch.reminder.is_none());
+    let s = patch.schedule.unwrap();
+    assert_eq!(s.end - s.start, 3 * 3_600_000 + 1_800_000);
+    assert_eq!(save[1], Command::Complete(task.id.clone()));
+    for c in &save {
+        store.dispatch(c, now, &clock, &mut ids).unwrap();
+    }
+    let back = Draft::of(&store.tasks()[0], day, &clock);
+    assert_eq!(
+        (back.all_day, back.days, back.start, back.end),
+        (false, 2, (22, 0), (1, 30))
+    );
+    assert!(
+        draft
+            .commands(&draft, Some("x"), &clock)
+            .unwrap()
+            .is_empty()
+    );
+    // The quick days, from a Wednesday.
+    let wed = Date::new(2026, 12, 23);
+    let picks: Vec<_> = Quick::ALL
+        .iter()
+        .map(|q| q.date(wed).unwrap().day)
+        .collect();
+    assert_eq!(picks, [23, 24, 26, 28]);
+    assert_eq!(
+        Quick::Weekend.date(Date::new(2026, 12, 27)),
+        Some(Date::new(2026, 12, 27))
+    );
+    assert_eq!(leads(Lead::Before(45)).len(), 9);
+    let _ = std::fs::remove_dir_all(&d);
+}

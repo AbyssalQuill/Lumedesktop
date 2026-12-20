@@ -37,7 +37,7 @@ pub mod edges {
 }
 
 /// What a widget asks of the shell.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Request {
     /// 新建: another widget of this kind.
     Create,
@@ -51,6 +51,9 @@ pub enum Request {
     EditTodo {
         task: Option<String>,
         day: lume_calendar::Date,
+        /// The asking widget's bounds, screen DIPs: the editor opens
+        /// over it. A panel fills this in for its content.
+        near: lume_geometry::Rect,
     },
 }
 

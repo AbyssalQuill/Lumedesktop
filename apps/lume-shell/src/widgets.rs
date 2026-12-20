@@ -11,6 +11,7 @@ use lume_countdown::CountdownWidget;
 use lume_platform::{Event, Host};
 use lume_pomodoro::PomodoroWidget;
 use lume_today_todo::TodayTodoWidget;
+use lume_todo_editor::Editor;
 use lume_widget::{Board, Instance, Request, instances};
 
 /// One kind: the first widget at the kind's file, the copies added with
@@ -109,9 +110,11 @@ impl<W: Instance> Kind<W> {
         self.items.push((slot, w));
     }
 
-    fn event(&mut self, host: &mut dyn Host, board: &mut Board, event: &Event) {
+    /// Returns the requests only the shell can answer (the to-do editor).
+    fn event(&mut self, host: &mut dyn Host, board: &mut Board, event: &Event) -> Vec<Request> {
         let mut create = false;
         let mut closed = Vec::new();
+        let mut out = Vec::new();
         for (slot, w) in &mut self.items {
             w.event(host, board, event);
             for request in w.take_requests() {
@@ -122,9 +125,7 @@ impl<W: Instance> Kind<W> {
                     Request::OpenSettings => eprintln!("[lume] settings are not available yet"),
                     // The board carries it (`Board::data_changed`).
                     Request::DataChanged => {}
-                    Request::EditTodo { .. } => {
-                        eprintln!("[lume] the to-do editor is not available yet");
-                    }
+                    r @ Request::EditTodo { .. } => out.push(r),
                 }
             }
         }
@@ -134,6 +135,7 @@ impl<W: Instance> Kind<W> {
         if create {
             self.create(host, board);
         }
+        out
     }
 
     fn redraw(&mut self, host: &mut dyn Host, board: &Board, keys: &[u32]) {
@@ -151,7 +153,7 @@ trait Kinds: std::fmt::Debug {
     fn start(&mut self, host: &mut dyn Host, board: &mut Board);
     fn is_on(&self) -> bool;
     fn toggle(&mut self, host: &mut dyn Host, board: &mut Board);
-    fn event(&mut self, host: &mut dyn Host, board: &mut Board, event: &Event);
+    fn event(&mut self, host: &mut dyn Host, board: &mut Board, event: &Event) -> Vec<Request>;
     fn redraw(&mut self, host: &mut dyn Host, board: &Board, keys: &[u32]);
     #[cfg(test)]
     fn count(&self) -> usize;
@@ -174,8 +176,8 @@ impl<W: Instance> Kinds for Kind<W> {
         Kind::toggle(self, host, board);
     }
 
-    fn event(&mut self, host: &mut dyn Host, board: &mut Board, event: &Event) {
-        Kind::event(self, host, board, event);
+    fn event(&mut self, host: &mut dyn Host, board: &mut Board, event: &Event) -> Vec<Request> {
+        Kind::event(self, host, board, event)
     }
 
     fn redraw(&mut self, host: &mut dyn Host, board: &Board, keys: &[u32]) {
@@ -193,6 +195,9 @@ impl<W: Instance> Kinds for Kind<W> {
 pub struct Widgets {
     board: Board,
     kinds: Vec<Box<dyn Kinds>>,
+    /// The task sheet the to-do widgets (and later the calendar and the
+    /// island) open.
+    editor: Editor,
 }
 
 impl Widgets {
@@ -232,6 +237,7 @@ impl Widgets {
         Self {
             board: Board::default(),
             kinds,
+            editor: Editor::new(&data_dir.join("todo-data").join("local")),
         }
     }
 
@@ -260,8 +266,15 @@ impl Widgets {
     /// so the dock's check marks need updating.
     pub fn event(&mut self, host: &mut dyn Host, event: &Event) -> bool {
         let before: Vec<bool> = self.kinds.iter().map(|k| k.is_on()).collect();
+        if self.editor.event(host, event) {
+            self.board.data_changed();
+        }
+        let mut asks = Vec::new();
         for kind in &mut self.kinds {
-            kind.event(host, &mut self.board, event);
+            asks.extend(kind.event(host, &mut self.board, event));
+        }
+        if let Some(Request::EditTodo { task, day, near }) = asks.pop() {
+            self.editor.open(host, task, day, near);
         }
         let mut dirty = self.board.take_dirty();
         // The to-do list changed: everyone shows it again.

@@ -5,6 +5,16 @@
 /// [`lume_calendar::zone`], which turns them into local time).
 pub use lume_calendar::zone::{Rules as ZoneRules, Switch as ZoneSwitch};
 
+/// Runs `f` with the user's local time, from the host's zone rules (what
+/// the to-do list keeps its times in).
+pub fn with_clock<R>(
+    host: &dyn crate::Host,
+    f: impl FnOnce(&dyn lume_calendar::zone::Clock) -> R,
+) -> R {
+    let clock = lume_calendar::zone::ZoneClock::new(|year| host.zone_rules(year));
+    f(&clock)
+}
+
 /// The time in the user's time zone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LocalTime {

@@ -23,7 +23,8 @@ lumedesktop/
    │  ├─ lume-motion/             弹簧（闭式解）、贝塞尔曲线、补间，参数照原版         ✓
    │  ├─ lume-config/             设置读写、原子保存、兼容原版设置文件                  ✓
    │  ├─ lume-shelf/              Dock 和启动台共用的排列：添加、隐藏、顺序、收纳、搜索  ✓
-   │  └─ lume-calendar/           公历换算、月历网格；1900–2100 农历、节日、节气、调休    ✓
+   │  ├─ lume-calendar/           公历换算、月历网格；1900–2100 农历、节日、节气、调休、时区 ✓
+   │  └─ lume-todo/               待办数据：todo-data.json、重复、提醒、编辑表单规则       ✓
    ├─ render/
    │  ├─ lume-scene/              绘制指令表（与平台无关），可导出 SVG                 ✓
    │  ├─ lume-material/           液态玻璃 / 磨砂着色器与常量、亚克力、壁纸摆放        ✓
@@ -33,7 +34,7 @@ lumedesktop/
    │  ├─ lume-platform-windows/   窗口、D2D 绘制、帧时钟、应用枚举、图标、菜单、热键   ✓
    │  └─ lume-webview/            WebView2 页面宿主和 JS 桥                           ○
    ├─ kit/                        组件共用的部件（依赖平台接口，不含 unsafe）
-   │  ├─ lume-field/              单行输入框的编辑：光标、选区、输入法、剪贴板、撤销   ✓
+   │  ├─ lume-field/              输入框的编辑：光标、选区、输入法、剪贴板、撤销、多行   ✓
    │  └─ lume-widget/             小组件共用：位置换算、拖动吸附、缩放、参考线、菜单、副本、面板 ✓
    └─ features/                   组件层：一个组件一个 crate，互相不直接依赖
       ├─ lume-dock/               Dock（核心、窗口预览、唤出、多屏、材质已完成）       ✱
@@ -46,6 +47,8 @@ lumedesktop/
       ├─ lume-clock/              时间组件：十种表盘，每种一份位置和材质                ✓
       ├─ lume-calendar-widget/    日历：三种月历、四种方块、选月面板、日期提示          ✓
       ├─ lume-almanac/            黄历：农历、干支、宜忌，宜忌太长可横向滚动              ✓
+      ├─ lume-today-todo/         今日待办：今天的事项（含重复），圆圈直接勾掉            ✓
+      ├─ lume-todo-editor/        待办编辑面板：添加和编辑任务，日期时间选择卡片          ✓
       ├─ lume-countdown/          倒数日：节日自动找下一个，自定义日期倒数或正数        ✓
       ├─ lume-pomodoro/           番茄钟：专注、短休息、长休息，两种样式                ✓
       ├─ lume-widgets/            日历、黄历、天气、待办、便签、性能等                  ○
@@ -60,7 +63,7 @@ lumedesktop/
 ```
  进程层   lume-shell
             │ 组装、转发组件之间的请求
- 组件层   dock  launchpad  island  control-center  wallpaper  taskbar  clock  calendar-widget  almanac  countdown  pomodoro  desktop  widgets  radial
+ 组件层   dock  launchpad  island  control-center  wallpaper  taskbar  clock  calendar-widget  almanac  today-todo  todo-editor  countdown  pomodoro  desktop  widgets  radial
             │
  部件层   lume-field（输入框）   lume-widget（小组件框架）
             │ 只用下面的接口，不认识 Windows
@@ -103,6 +106,9 @@ lume-shell.exe        主进程，所有组件都在这里
 | `lume-clock` | `core/clock/`、`platform/windows/clock/`、`apps/shell/clock_session.h` |
 | `lume-calendar-widget` | `core/calendar/calendar_{settings,model,preferences_codec,controller}.*`、`platform/windows/calendar/`（待办部分除外） |
 | `lume-almanac` | `platform/windows/almanac/`、`apps/shell/almanac_session.cpp`（数据在 `lume-calendar::almanac`，来自 `core/almanac/`） |
+| `lume-today-todo` | `platform/windows/today_todo/`、`apps/shell/today_todo_session.cpp` |
+| `lume-todo-editor` | `platform/windows/calendar/todo_sheet_window.*`、`calendar_todo_picker.*`、`core/todo/todo_sheet.*`（表单规则在 `lume-todo::sheet`） |
+| `lume-todo` | `core/todo/`（`todo_model`、`todo_time`、`todo_codec`、`todo_repository`、`todo_sheet`） |
 | `lume-countdown` | `core/countdown/`、`platform/windows/countdown/`、`apps/shell/countdown_session.cpp` |
 | `lume-pomodoro` | `core/pomodoro/`、`platform/windows/pomodoro/`、`apps/shell/pomodoro_session.cpp` |
 | `lume-calendar` | `core/calendar/calendar_date.*`、`core/calendar/lunar_*`、`core/almanac/almanac.*` |

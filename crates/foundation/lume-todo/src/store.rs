@@ -288,3 +288,17 @@ fn set_aside(path: &Path) -> bool {
     }
     std::fs::rename(path, target).is_ok()
 }
+
+/// A new task id: random, like the original's GUIDs.
+pub fn new_id() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
+    let a = h.finish();
+    h.write_u64(a);
+    format!("{a:016X}{:016X}", h.finish())
+}

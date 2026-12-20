@@ -7,12 +7,12 @@
 use std::path::{Path, PathBuf};
 
 use lume_calendar::Date;
-use lume_calendar::zone::ZoneClock;
 use lume_geometry::{Point, Rect, Size};
+use lume_platform::time::with_clock;
 use lume_platform::{Host, MenuItem};
 use lume_scene::{Align, Color, Op, Scene, TextStyle};
 use lume_todo::view::Days;
-use lume_todo::{Clock, Command, Store, Task};
+use lume_todo::{Command, Store, Task, new_id};
 use lume_widget::Request;
 use lume_widget::panel::{Content, Panel};
 
@@ -22,12 +22,6 @@ const DONE: Color = Color::rgb(0x34, 0xc7, 0x59);
 const EDIT: u32 = 50;
 const DELETE: u32 = 51;
 const NEW: u32 = 52;
-
-/// The user's local time, from the host's zone rules.
-fn with_clock<R>(host: &dyn Host, f: impl FnOnce(&dyn Clock) -> R) -> R {
-    let clock = ZoneClock::new(|year| host.zone_rules(year));
-    f(&clock)
-}
 
 #[derive(Debug, Default)]
 pub struct TodayTodo {
@@ -112,23 +106,13 @@ impl TodayTodo {
 
     fn edit(&mut self, task: Option<String>) {
         if let Some(day) = self.date {
-            self.requests.push(Request::EditTodo { task, day });
+            self.requests.push(Request::EditTodo {
+                task,
+                day,
+                near: Rect::default(),
+            });
         }
     }
-}
-
-/// A new task id: random, like the original's GUIDs.
-fn new_id() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u128(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos()),
-    );
-    let a = h.finish();
-    h.write_u64(a);
-    format!("{a:016X}{:016X}", h.finish())
 }
 
 fn text(scene: &mut Scene, s: &str, r: Rect, size: f32, color: Color, weight: u16, align: Align) {

@@ -33,6 +33,7 @@ fn main() {
     clocks(&out.join("clock-faces"));
     panels(&out.join("panel-widgets"));
     calendars(&out.join("calendar-themes"));
+    todo_sheet(&out.join("todo-editor"));
     for (name, luminance, wallpaper) in [
         ("dark", 0.2, Color::rgb(0x2b, 0x3a, 0x4a)),
         ("light", 0.9, Color::rgb(0xe9, 0xed, 0xf2)),
@@ -678,6 +679,119 @@ fn calendars(base: &Path) {
     lume_almanac::draw(&host, &mut scene, size, &page, [0.0; 2]);
     let inner = lume_scene::svg::to_svg(&scene, &lume_icons::inner, None);
     let _ = write!(svg, r#"<g transform="translate(860,600)">{inner}</g>"#);
+    svg.push_str("</svg>");
+    raster(base, &svg);
+}
+
+/// The to-do editor: adding a task; editing one with the date card open;
+/// the same scrolled to its sub-steps and notes.
+fn todo_sheet(base: &Path) {
+    use lume_calendar::Date;
+    use lume_calendar::zone::{Clock as _, LocalDateTime, ZoneClock};
+    use lume_platform::{Button, Event, Modifiers, PointerEvent};
+    use lume_todo::{Command, Patch, Reminder, Schedule, Store, Subtask};
+    use lume_todo_editor::{Editor, layout::Part};
+    use std::fmt::Write as _;
+    let dir = std::env::temp_dir().join(format!("lume-preview-todo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut host = HeadlessHost::new();
+    let zone = host.zone;
+    let clock = ZoneClock::new(move |_| Some(zone));
+    let today = Date::new(2026, 12, 20);
+    host.epoch = clock.instant(&LocalDateTime::at(today, 21, 0)).unwrap_or(0);
+    let start = clock
+        .instant(&LocalDateTime::at(Date::new(2026, 12, 22), 14, 0))
+        .unwrap_or(0);
+    let step = |id: &str, title: &str, completed| Subtask {
+        id: id.into(),
+        title: title.into(),
+        completed,
+    };
+    let task = Patch {
+        title: Some("交数据库实验报告".into()),
+        notes: Some("第二版要补上索引的对比实验，截图放在附录。".into()),
+        schedule: Some(Schedule {
+            start,
+            end: start + 5_400_000,
+        }),
+        color: Some(lume_todo::Color::Blue),
+        reminder: Some(Reminder::Before(30 * 60_000)),
+        subtasks: Some(vec![
+            step("s1", "整理实验数据", true),
+            step("s2", "画性能对比图", false),
+        ]),
+        ..Patch::default()
+    };
+    let mut store = Store::open(&dir, &clock);
+    if store
+        .dispatch(&Command::Add(task), host.epoch, &clock, &mut || "a".into())
+        .is_err()
+    {
+        return;
+    }
+    let near = Rect::new(600.0, 300.0, 300.0, 200.0);
+    let mut editor = Editor::new(&dir);
+    let mut shots = Vec::new();
+    let mut shoot = |host: &HeadlessHost, editor: &Editor| {
+        if let Some(s) = editor
+            .surface()
+            .and_then(|id| host.surfaces[&id].scene.clone())
+        {
+            shots.push(s);
+        }
+    };
+    editor.open(&mut host, None, today, near);
+    shoot(&host, &editor);
+    editor.close(&mut host);
+    editor.open(&mut host, Some("a".into()), today, near);
+    let surface = editor.surface().unwrap_or(lume_platform::SurfaceId(0));
+    let press = |host: &mut HeadlessHost, editor: &mut Editor, at: Point| {
+        for e in [
+            PointerEvent::Down(Button::Primary),
+            PointerEvent::Up(Button::Primary),
+        ] {
+            editor.event(
+                host,
+                &Event::Pointer {
+                    surface,
+                    position: at,
+                    event: e,
+                    modifiers: Modifiers::default(),
+                },
+            );
+        }
+    };
+    if let Some(r) = editor.part(Part::Date) {
+        press(&mut host, &mut editor, r.center());
+    }
+    shoot(&host, &editor);
+    if let Some(r) = editor.part(Part::Date) {
+        press(&mut host, &mut editor, r.center());
+    }
+    editor.event(
+        &mut host,
+        &Event::Pointer {
+            surface,
+            position: Point::new(280.0, 400.0),
+            event: PointerEvent::Scroll { dx: 0.0, dy: -10.0 },
+            modifiers: Modifiers::default(),
+        },
+    );
+    shoot(&host, &editor);
+    let _ = std::fs::remove_dir_all(&dir);
+    let h = shots.iter().map(|s| s.size.height).fold(0.0, f32::max);
+    let (w, total_h) = (shots.len() as f32 * 600.0 + 40.0, h + 40.0);
+    let mut svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{total_h}" viewBox="0 0 {w} {total_h}"><rect width="{w}" height="{total_h}" fill="#33495e"/>"##
+    );
+    for (i, scene) in shots.iter().enumerate() {
+        let inner = lume_scene::svg::to_svg(scene, &lume_icons::inner, None);
+        let _ = write!(
+            svg,
+            r#"<g transform="translate({},20)">{inner}</g>"#,
+            20.0 + i as f32 * 600.0
+        );
+    }
     svg.push_str("</svg>");
     raster(base, &svg);
 }

@@ -38,9 +38,30 @@ pub struct Field {
     /// One step of undo, like the `EDIT` control: the text and caret
     /// before the last change.
     undo: Option<(String, usize)>,
+    /// The most chars kept; 0 is [`MAX_CHARS`].
+    limit: usize,
+    /// Takes line breaks (a notes box): Enter breaks the line, Up and Down
+    /// move between lines, a paste keeps its lines.
+    lines: bool,
 }
 
 impl Field {
+    /// A field that keeps at most `limit` chars, on one line or several.
+    pub fn new(limit: usize, lines: bool) -> Self {
+        Self {
+            limit,
+            lines,
+            ..Self::default()
+        }
+    }
+
+    /// Replaces the text, caret at the end, undo forgotten.
+    pub fn set_text(&mut self, text: &str) {
+        *self = Self::new(self.limit, self.lines);
+        self.insert(text);
+        self.undo = None;
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -64,7 +85,7 @@ impl Field {
     /// Empties the field (Esc, closing).
     pub fn clear(&mut self) -> bool {
         let changed = !self.text.is_empty();
-        *self = Self::default();
+        *self = Self::new(self.limit, self.lines);
         changed
     }
 
@@ -89,10 +110,21 @@ impl Field {
     /// Typed text replaces the selection.
     pub fn insert(&mut self, text: &str) -> bool {
         self.composition = None;
-        let clean: String = text.chars().filter(|c| !c.is_control()).collect();
+        let lines = self.lines;
+        let clean: String = text
+            .replace("\r\n", "\n")
+            .chars()
+            .map(|c| if c == '\r' { '\n' } else { c })
+            .filter(|&c| !c.is_control() || (lines && c == '\n'))
+            .collect();
         let sel = self.selection();
-        let room = MAX_CHARS
-            .saturating_sub(self.text.chars().count() - self.text[sel.clone()].chars().count());
+        let max = if self.limit == 0 {
+            MAX_CHARS
+        } else {
+            self.limit
+        };
+        let room =
+            max.saturating_sub(self.text.chars().count() - self.text[sel.clone()].chars().count());
         let clean: String = clean.chars().take(room).collect();
         if clean.is_empty() && sel.is_empty() {
             return false;
@@ -180,9 +212,18 @@ impl Field {
             }
             Key::Char('V') if m.ctrl => {
                 let text = clipboard.text().unwrap_or_default();
+                if self.lines {
+                    return done(self.insert(&text));
+                }
                 // A pasted line break ends the line, as in a one-line edit.
                 let first = text.lines().next().unwrap_or_default().to_owned();
                 done(self.insert(&first))
+            }
+            Key::Enter if self.lines && !m.ctrl => done(self.insert("\n")),
+            Key::Up | Key::Down if self.lines => {
+                let to = self.vertical(key == Key::Down);
+                self.place(to, m.shift);
+                done(false)
             }
             Key::Char('Z') if m.ctrl => {
                 let Some((text, caret)) = self.undo.take() else {
@@ -196,6 +237,35 @@ impl Field {
             }
             _ => Outcome::default(),
         }
+    }
+
+    /// The same column on the line above or below the caret's (in chars;
+    /// the caller wraps long lines, this moves between hard ones).
+    fn vertical(&self, down: bool) -> usize {
+        let start = self.text[..self.caret].rfind('\n').map_or(0, |i| i + 1);
+        let column = self.text[start..self.caret].chars().count();
+        let (from, to) = if down {
+            let Some(end) = self.text[self.caret..].find('\n') else {
+                return self.text.len();
+            };
+            let from = self.caret + end + 1;
+            (
+                from,
+                self.text[from..]
+                    .find('\n')
+                    .map_or(self.text.len(), |i| from + i),
+            )
+        } else {
+            if start == 0 {
+                return 0;
+            }
+            let from = self.text[..start - 1].rfind('\n').map_or(0, |i| i + 1);
+            (from, start - 1)
+        };
+        self.text[from..to]
+            .char_indices()
+            .nth(column)
+            .map_or(to, |(i, _)| from + i)
     }
 
     fn remember(&mut self) {
@@ -350,6 +420,25 @@ mod tests {
         f.insert("你");
         assert_eq!(f.display().0, "a你b");
         assert!(!f.composing());
+    }
+
+    #[test]
+    fn a_notes_box_keeps_lines() {
+        let mut f = Field::new(20, true);
+        let mut b = Board(Some("x\r\ny".into()));
+        f.insert("ab");
+        f.key(Key::Enter, NONE, &mut b);
+        f.insert("cdef");
+        f.key(Key::Up, NONE, &mut b);
+        assert_eq!(f.caret(), 2);
+        f.key(Key::Down, NONE, &mut b);
+        assert_eq!(f.caret(), 5);
+        f.key(Key::Char('V'), CTRL, &mut b);
+        assert_eq!(f.text(), "ab\ncdx\nyef");
+        f.insert(&"z".repeat(30));
+        assert_eq!(f.text().chars().count(), 20);
+        f.set_text("q");
+        assert_eq!((f.text(), f.caret()), ("q", 1));
     }
 
     #[test]

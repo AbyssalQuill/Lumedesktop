@@ -25,6 +25,8 @@ lume-platform.workspace = true
 lume-scene.workspace = true
 lume-geometry.workspace = true
 lume-widget.workspace = true
+lume-todo.workspace = true
+lume-todo-editor.workspace = true
 resvg = "0.45"
 
 [lints]
