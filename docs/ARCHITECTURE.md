@@ -16,7 +16,6 @@ lumedesktop/
 │  └─ ui/                         原版 HTML/CSS 页面，Rust 版原样沿用（设置页、小组件）
 ├─ apps/
 │  ├─ lume-shell/                 主进程 lume.exe：组装各组件，跑事件循环               ✓
-│  ├─ lume-genie-host/            最小化神灯动画宿主进程（原版也是独立进程，默认关）    ○
 │  └─ lume-dock-preview/          开发工具：把 Dock 和启动台画面导出成 SVG/PNG         ✓
 └─ crates/
    ├─ foundation/                 地基层：纯逻辑，禁止 unsafe
@@ -51,7 +50,7 @@ lumedesktop/
 由组件发出请求，`lume-shell` 转给目标组件。
 
 ```
- 进程层   lume-shell ────────────── lume-genie-host
+ 进程层   lume-shell
             │ 组装、转发组件之间的请求
  组件层   dock  launchpad  island  control-center  tray  wallpaper  taskbar  desktop  widgets  radial
             │ 只用下面的接口，不认识 Windows
@@ -76,8 +75,8 @@ lumedesktop/
 lume-shell.exe        主进程，所有组件都在这里
  ├─ WebView2 子进程    设置页和小组件页面（系统托管）
  ├─ mpv.exe           视频壁纸
- ├─ TranslucentTB 核心 任务栏透明
- └─ lume-genie-host   最小化动画（默认关）
+ └─ TranslucentTB 核心 任务栏透明
+（神灯不再需要单独的宿主进程和注入 DLL，由主进程用 DWM 缩略图画，见 D42）
 ```
 
 ## 和原版的对应关系
@@ -94,7 +93,7 @@ lume-shell.exe        主进程，所有组件都在这里
 | `lume-desktop` | `core/desktop_icons/`、`core/organizer/` 及对应 platform 目录 |
 | `lume-widgets` | `core/{clock,calendar,almanac,countdown,weather,pomodoro,todo,notes,...}` |
 | `lume-material` | `platform/windows/material/` |
-| `lume-genie-host` | `platform/windows/minimize_animation/` |
+| `lume-motion::genie` + `lume-platform-windows/src/genie.rs` | `platform/windows/minimize_animation/`（不再注入） |
 | `lume-config` | `core/settings/`、`platform/windows/local_settings_file_store.*` |
 | `lume-shelf` | `core/dock/dock_model.cpp`（启动台条目、排序、搜索） |
 

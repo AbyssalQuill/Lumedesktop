@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use lume_geometry::{Edge, Point, Rect, Size};
 use lume_motion::{Animate, Curve, Motion, Spring, SpringParams, Tween};
 use lume_platform::{
-    App, Button, DropEffect, DropEvent, Event, Host, Layer, Modifiers, Monitor, PointerEvent,
-    ShellCommand, Side, SurfaceId, SurfaceSpec,
+    App, Button, DropEffect, DropEvent, Event, Genie, Host, Layer, Modifiers, Monitor,
+    PointerEvent, ShellCommand, Side, SurfaceId, SurfaceSpec,
 };
 use lume_scene::{ImageId, Scene};
 
@@ -263,6 +263,9 @@ impl Dock {
     pub fn set_prefs(&mut self, host: &mut dyn Host, prefs: Preferences) {
         self.prefs = prefs.normalized();
         self.place(host);
+        if let Some(s) = self.surface {
+            host.set_layer(s, self.layer());
+        }
         self.rebuild(host);
         self.sample_backdrop(host);
         self.kick(host);
@@ -277,6 +280,21 @@ impl Dock {
         self.summoned
     }
 
+    /// Hidden because its monitor shows a fullscreen app.
+    pub fn is_under_fullscreen(&self) -> bool {
+        self.fullscreen
+    }
+
+    /// Above every window while summoned or kept on top, else among the
+    /// desktop's own layers, where windows cover it.
+    fn layer(&self) -> Layer {
+        if self.summoned || self.prefs.on_top {
+            Layer::Overlay
+        } else {
+            Layer::Desktop
+        }
+    }
+
     /// Raises the dock above every window, fullscreen apps included, or
     /// puts it back on the desktop layer (the summon shortcut).
     pub fn set_summoned(&mut self, host: &mut dyn Host, on: bool) {
@@ -285,7 +303,7 @@ impl Dock {
         }
         self.summoned = on;
         if let Some(s) = self.surface {
-            host.set_layer(s, if on { Layer::Overlay } else { Layer::Desktop });
+            host.set_layer(s, self.layer());
         }
         self.update_visibility(host);
     }
@@ -575,7 +593,7 @@ impl Dock {
         } else {
             let spec = SurfaceSpec {
                 name: "dock",
-                layer: Layer::Desktop,
+                layer: self.layer(),
                 bounds,
                 input: true,
                 accepts_drops: true,
@@ -877,6 +895,27 @@ impl Dock {
         )
     }
 
+    /// The genie for item `i`'s windows, when the dock animates them (off
+    /// by default, as in the original) and motion isn't reduced.
+    fn genie(&self, i: usize, restore: bool) -> Option<Genie> {
+        let on = self.prefs.animation
+            && (!restore || self.prefs.animate_restore)
+            && self.motion_pref == Motion::Full;
+        on.then(|| Genie {
+            icon: self.frame.to_screen(self.frame.rect(self.icon_rect(i))),
+            edge: self.frame.edge,
+            seconds: self.prefs.animation_duration as f32 / 1000.0,
+        })
+    }
+
+    /// Focuses a window of item `i`, out of its icon if it was minimized.
+    fn bring(&self, host: &mut dyn Host, i: usize, window: lume_platform::WindowId) {
+        let _ = match self.genie(i, true) {
+            Some(genie) => host.restore_from(window, genie),
+            None => host.apps().focus(window),
+        };
+    }
+
     pub(crate) fn activate(&mut self, host: &mut dyn Host, i: usize, mods: Modifiers) {
         let item = self.items[i].clone();
         match item.kind {
@@ -912,21 +951,19 @@ impl Dock {
             Kind::Pinned | Kind::Running if mods.shift => self.new_instance(host, i),
             Kind::Pinned | Kind::Running => {
                 self.requests.push(DockRequest::HideOverlays);
-                let apps = host.apps();
                 match (item.windows.as_slice(), item.foreground) {
                     ([], _) if item.kind == Kind::Pinned => {
-                        let _ = apps.launch(&item.path, &[]);
+                        let _ = host.apps().launch(&item.path, &[]);
                     }
                     ([], _) => {}
-                    ([only], true) => apps.minimize(*only),
+                    ([only], true) => match self.genie(i, false) {
+                        Some(genie) => host.minimize_into(*only, genie),
+                        None => host.apps().minimize(*only),
+                    },
                     // Several windows and one is in front: cycle to the
                     // back-most, so repeated clicks visit every window.
-                    ([.., last], true) => {
-                        let _ = apps.focus(*last);
-                    }
-                    ([front, ..], false) => {
-                        let _ = apps.focus(*front);
-                    }
+                    ([.., last], true) => self.bring(host, i, *last),
+                    ([front, ..], false) => self.bring(host, i, *front),
                 }
             }
             Kind::Separator => {}

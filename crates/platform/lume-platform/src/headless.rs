@@ -6,12 +6,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use lume_geometry::{Point, Rect, Scale, Size};
+use lume_geometry::{Edge, Point, Rect, Scale, Size};
 use lume_motion::Motion;
 use lume_scene::{ImageId, Scene};
 
 use crate::{
-    Apps, DesktopItem, DropEffect, Host, Hotkey, HotkeyId, Layer, Menu, Monitor, MonitorId,
+    Apps, DesktopItem, DropEffect, Genie, Host, Hotkey, HotkeyId, Layer, Menu, Monitor, MonitorId,
     PlatformError, Program, ShellCommand, SurfaceId, SurfaceSpec, TargetInfo, TimerId, WindowId,
 };
 
@@ -152,6 +152,10 @@ pub struct HeadlessHost {
     pub pickers: Vec<(bool, String, u32)>,
     /// System drags started: (paths, token).
     pub drags: Vec<(Vec<PathBuf>, u32)>,
+    /// Genies played: (window, genie, minimizing).
+    pub genies: Vec<(WindowId, Genie, bool)>,
+    /// The edge watched for summons.
+    pub edge_watch: Option<Edge>,
     pub quit: bool,
     frame_requested: bool,
     next_surface: u32,
@@ -194,6 +198,8 @@ impl HeadlessHost {
             clipboard: None,
             pickers: Vec::new(),
             drags: Vec::new(),
+            genies: Vec::new(),
+            edge_watch: None,
             quit: false,
             frame_requested: false,
             next_surface: 1,
@@ -322,6 +328,20 @@ impl Host for HeadlessHost {
 
     fn focus(&mut self, id: SurfaceId) {
         self.focused = Some(id);
+    }
+
+    fn watch_screen_edge(&mut self, edge: Option<Edge>) {
+        self.edge_watch = edge;
+    }
+
+    fn minimize_into(&mut self, window: WindowId, genie: Genie) {
+        self.genies.push((window, genie, true));
+        self.apps.minimize(window);
+    }
+
+    fn restore_from(&mut self, window: WindowId, genie: Genie) -> Result<(), PlatformError> {
+        self.genies.push((window, genie, false));
+        self.apps.focus(window)
     }
 
     fn set_text_input(&mut self, _id: SurfaceId, caret: Option<Rect>) {

@@ -29,6 +29,25 @@ pub enum PlateMaterial {
     None,
 }
 
+/// How the summon brings the dock up (`summonMode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SummonMode {
+    /// The summon shortcut.
+    #[default]
+    Shortcut,
+    /// The pointer pushed against the dock's screen edge (#137, #127).
+    Edge,
+}
+
+/// Reads `summonMode`; anything unknown is the shortcut.
+fn summon_mode<'de, D: serde::Deserializer<'de>>(d: D) -> Result<SummonMode, D::Error> {
+    Ok(match String::deserialize(d)?.as_str() {
+        "edge" => SummonMode::Edge,
+        _ => SummonMode::Shortcut,
+    })
+}
+
 /// Where the plate sits along its edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Anchor {
@@ -70,7 +89,13 @@ pub struct Preferences {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub screen_identity: String,
     pub summon_enabled: bool,
+    #[serde(deserialize_with = "summon_mode")]
+    pub summon_mode: SummonMode,
     pub summon_shortcut_code: u32,
+    /// Keeps the dock above other windows (#8, #160). New; written only
+    /// when on, so older builds read the file unchanged.
+    #[serde(skip_serializing_if = "is_false")]
+    pub on_top: bool,
     /// Percent, 50–120: zooms the whole dock.
     pub icon_scale: u32,
     /// Stored for compatibility; the layout never used it.
@@ -101,6 +126,11 @@ fn is_true(v: &bool) -> bool {
     *v
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 impl Default for Preferences {
     fn default() -> Self {
         Self {
@@ -127,7 +157,9 @@ impl Default for Preferences {
             screen: -1,
             screen_identity: String::new(),
             summon_enabled: false,
+            summon_mode: SummonMode::Shortcut,
             summon_shortcut_code: DEFAULT_SUMMON,
+            on_top: false,
             icon_scale: 100,
             position: 50,
             position_mode: 0,
@@ -181,7 +213,12 @@ impl Preferences {
     /// The summon shortcut, when summoning is on and a shortcut is set.
     pub fn summon_hotkey(&self) -> Option<Hotkey> {
         let code = self.summon_shortcut_code;
-        if !self.enabled || !self.summon_enabled || code == 0 || !valid_summon(code) {
+        if !self.enabled
+            || !self.summon_enabled
+            || self.summon_mode != SummonMode::Shortcut
+            || code == 0
+            || !valid_summon(code)
+        {
             return None;
         }
         let mods = code / 256;
@@ -194,6 +231,13 @@ impl Preferences {
             },
             key: code % 256,
         })
+    }
+
+    /// The screen edge that summons the dock, when summoning is by edge.
+    /// The original dropped this mode on load (#137); it is back.
+    pub fn summon_edge(&self) -> Option<Edge> {
+        (self.enabled && self.summon_enabled && self.summon_mode == SummonMode::Edge)
+            .then(|| self.edge())
     }
 
     /// Clamps every value into its range and drops duplicates, so the rest
@@ -364,10 +408,10 @@ mod tests {
         assert_eq!(p.pinned.len(), 1);
         assert_eq!(p.icon_scale, 120);
         let out = serde_json::to_string(&p).unwrap();
+        assert!(out.contains(r#""summonMode":"edge""#), "kept (#137)");
+        assert_eq!(p.summon_edge(), None, "summoning itself is off");
         assert!(
-            !out.contains("summonMode")
-                && !out.contains("systemTray")
-                && !out.contains("futureKey")
+            !out.contains("systemTray") && !out.contains("futureKey") && !out.contains("onTop")
         );
         assert!(
             !out.contains("showNotificationArea"),

@@ -20,8 +20,9 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
 5b. ✓ (compiles, not yet run) Liquid glass, frosted and acrylic
    (`lume-material`): the original shaders over the wallpaper, no screen
    capture (#3, #13, #20, #65, #80, #149).
-5c. Genie minimize without a global hook (#35, #44); edge summon as an
-   option (#127, #137).
+5c. ✓ (compiles, not yet run) Genie minimize and restore from the dock
+   without a global hook (#35, #44; D42), edge summon back as an option
+   (#127, #137) and keeping the dock on top (#8, #160; D43).
 6. ✓ (compiles, not yet run) Launchpad (`lume-launchpad`): desktop items
    and added files in a paged glass panel above the dock, droplet opening,
    search with IME, paging, drag to arrange and into collections, file drops,

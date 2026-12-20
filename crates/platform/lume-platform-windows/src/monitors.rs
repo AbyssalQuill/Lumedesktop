@@ -20,6 +20,8 @@ use crate::util::{from_wide, rect_from};
 #[derive(Debug, Clone)]
 pub struct Display {
     pub physical: Rect,
+    /// The work area, physical pixels.
+    pub work: Rect,
     pub info: Monitor,
 }
 
@@ -65,6 +67,7 @@ pub fn enumerate() -> Vec<Display> {
             };
             Some(Display {
                 physical,
+                work: work_physical,
                 info: Monitor {
                     id: MonitorId(h.0 as u64),
                     identity: from_wide(&info.szDevice),

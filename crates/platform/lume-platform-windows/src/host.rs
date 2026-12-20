@@ -3,11 +3,11 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use lume_geometry::{Point, Rect};
+use lume_geometry::{Edge, Point, Rect};
 use lume_motion::Motion;
 use lume_platform::{
-    Apps, DropEffect, Host, Hotkey, HotkeyId, Layer, Menu, Monitor, MonitorId, PlatformError,
-    ShellCommand, SurfaceId, SurfaceSpec, TimerId,
+    Apps, DropEffect, Genie, Host, Hotkey, HotkeyId, Layer, Menu, Monitor, MonitorId,
+    PlatformError, ShellCommand, SurfaceId, SurfaceSpec, TimerId, WindowId,
 };
 use lume_scene::Scene;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
@@ -16,9 +16,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     SetFocus, UnregisterHotKey,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCaretBlinkTime, GetCursorPos, HHOOK, KillTimer, SPI_GETCLIENTAREAANIMATION,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetTimer, SetWindowsHookExW,
-    SystemParametersInfoW, UnhookWindowsHookEx, WH_MOUSE_LL,
+    GetCaretBlinkTime, GetCursorPos, KillTimer, SPI_GETCLIENTAREAANIMATION,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetTimer, SystemParametersInfoW,
 };
 
 use crate::apps::WinApps;
@@ -44,10 +43,9 @@ pub struct WinHost {
     pub backdrop_pending: bool,
     next_hotkey: u32,
     next_timer: usize,
-    /// The low-level mouse hook while outside clicks are watched.
-    mouse_hook: Option<HHOOK>,
     /// Fullscreen state per monitor, for change detection.
     pub fullscreen: HashMap<MonitorId, bool>,
+    pub genies: crate::genie::Genies,
 }
 
 impl WinHost {
@@ -64,17 +62,34 @@ impl WinHost {
             backdrop_pending: false,
             next_hotkey: 1,
             next_timer: crate::FIRST_APP_TIMER,
-            mouse_hook: None,
             fullscreen: HashMap::new(),
+            genies: crate::genie::Genies::default(),
         }
     }
 
     pub fn refresh_displays(&mut self) {
         self.displays = monitors::enumerate();
+        crate::mouse::displays_changed(&self.displays);
         let ids: Vec<SurfaceId> = self.surfaces.keys().copied().collect();
         for id in ids {
             let logical = self.surfaces[&id].spec.bounds;
             self.set_bounds(id, logical);
+        }
+    }
+
+    /// Moves every genie on (each frame) and puts windows in their new
+    /// state when their turn comes.
+    pub fn step_genies(&mut self, now: f64) {
+        let steps = self.genies.step(now);
+        for (window, hwnd, minimize) in steps.place {
+            self.apps.workers.send(Job::Place {
+                window,
+                hwnd,
+                minimize,
+            });
+        }
+        if steps.more {
+            self.clock.request();
         }
     }
 
@@ -313,27 +328,11 @@ impl Host for WinHost {
     }
 
     fn watch_outside_clicks(&mut self, on: bool) {
-        match (on, self.mouse_hook) {
-            (true, None) => {
-                self.mouse_hook = unsafe {
-                    SetWindowsHookExW(
-                        WH_MOUSE_LL,
-                        Some(crate::outside_click_hook),
-                        Some(crate::instance()),
-                        0,
-                    )
-                }
-                .map_err(|e| crate::log(&format!("mouse hook failed: {e}")))
-                .ok();
-            }
-            (false, Some(hook)) => {
-                unsafe {
-                    let _ = UnhookWindowsHookEx(hook);
-                }
-                self.mouse_hook = None;
-            }
-            _ => {}
-        }
+        crate::mouse::watch_outside(self.owner, on);
+    }
+
+    fn watch_screen_edge(&mut self, edge: Option<Edge>) {
+        crate::mouse::watch_edge(self.owner, edge, &self.displays);
     }
 
     fn register_hotkey(&mut self, hotkey: Hotkey) -> Result<HotkeyId, PlatformError> {
@@ -401,6 +400,39 @@ impl Host for WinHost {
             .unwrap_or(self.owner);
         let paths = crate::shell::pick(owner, folders, title);
         crate::post(lume_platform::Event::Picked { token, paths });
+    }
+
+    fn minimize_into(&mut self, window: WindowId, genie: Genie) {
+        let Some(hwnd) = self.apps.hwnd(window) else {
+            return;
+        };
+        let icon = self.physical(genie.icon).0;
+        let now = crate::util::now();
+        if self
+            .genies
+            .start(window.0, hwnd, icon, genie.edge, genie.seconds, true, now)
+        {
+            self.clock.request();
+        } else {
+            self.apps.minimize(window);
+        }
+    }
+
+    fn restore_from(&mut self, window: WindowId, genie: Genie) -> Result<(), PlatformError> {
+        let Some(hwnd) = self.apps.hwnd(window) else {
+            return Err(PlatformError::NotFound);
+        };
+        let icon = self.physical(genie.icon).0;
+        let now = crate::util::now();
+        if self
+            .genies
+            .start(window.0, hwnd, icon, genie.edge, genie.seconds, false, now)
+        {
+            self.clock.request();
+            Ok(())
+        } else {
+            self.apps.focus(window)
+        }
     }
 
     fn drag_out(&mut self, surface: SurfaceId, paths: &[PathBuf], token: u32) {

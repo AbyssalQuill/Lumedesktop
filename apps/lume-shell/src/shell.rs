@@ -8,7 +8,7 @@ use lume_config::Loaded;
 use lume_dock::{Dock, DockConfig, DockRequest, PlateMaterial, Preferences};
 use lume_geometry::Rect;
 use lume_launchpad::{Anchor, Launchpad, LaunchpadConfig, LaunchpadRequest};
-use lume_platform::{App, Event, Host, HotkeyId, Monitor};
+use lume_platform::{App, Event, Host, HotkeyId, Monitor, MonitorId};
 use lume_scene::{Acrylic, Material};
 
 /// Where settings live: `%LOCALAPPDATA%\Lume`, the original's data root, so
@@ -227,6 +227,7 @@ impl Shell {
         if let Some(id) = self.summon.take() {
             host.unregister_hotkey(id);
         }
+        host.watch_screen_edge(self.prefs.summon_edge());
         if let Some(hotkey) = self.prefs.summon_hotkey() {
             match host.register_hotkey(hotkey) {
                 Ok(id) => self.summon = Some(id),
@@ -251,6 +252,22 @@ impl Shell {
             })
             .unwrap_or(0);
         if let Some(dock) = self.docks.get_mut(index) {
+            dock.set_summoned(host, true);
+            host.watch_outside_clicks(true);
+        }
+    }
+
+    /// The pointer was pushed against the dock's edge of `monitor`: raise
+    /// that monitor's dock, unless a fullscreen app has it (#127).
+    fn edge_summon(&mut self, host: &mut dyn Host, monitor: MonitorId) {
+        if self.prefs.summon_edge().is_none() || self.docks.iter().any(Dock::is_summoned) {
+            return;
+        }
+        if let Some(dock) = self
+            .docks
+            .iter_mut()
+            .find(|d| d.monitor().is_some_and(|m| m.id == monitor) && !d.is_under_fullscreen())
+        {
             dock.set_summoned(host, true);
             host.watch_outside_clicks(true);
         }
@@ -357,6 +374,10 @@ impl App for Shell {
             }
             Event::OutsideClick => {
                 self.end_summon(host);
+                return;
+            }
+            Event::EdgeTouched { monitor } => {
+                self.edge_summon(host, *monitor);
                 return;
             }
             Event::MonitorsChanged => self.arrange(host),
@@ -497,6 +518,70 @@ mod tests {
         shell.event(&mut host, &Event::OutsideClick);
         assert!(shell.docks().iter().all(|d| !d.is_summoned()));
         assert!(!host.watching_outside_clicks);
+    }
+
+    #[test]
+    fn the_screen_edge_summons_and_on_top_keeps_the_dock_up() {
+        let dir = temp("edge");
+        write(
+            &dir,
+            &Preferences {
+                enabled: true,
+                screen: 0,
+                summon_enabled: true,
+                summon_mode: lume_dock::SummonMode::Edge,
+                ..Preferences::default()
+            },
+        );
+        let mut host = two_monitors();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+        assert!(host.hotkeys.is_empty(), "no shortcut in edge mode");
+        assert_eq!(host.edge_watch, Some(lume_geometry::Edge::Bottom));
+        let second = host.monitors[1].id;
+        // Not over a fullscreen app.
+        shell.event(
+            &mut host,
+            &Event::Fullscreen {
+                monitor: second,
+                active: true,
+            },
+        );
+        shell.event(&mut host, &Event::EdgeTouched { monitor: second });
+        assert!(shell.docks().iter().all(|d| !d.is_summoned()));
+        shell.event(
+            &mut host,
+            &Event::Fullscreen {
+                monitor: second,
+                active: false,
+            },
+        );
+        shell.event(&mut host, &Event::EdgeTouched { monitor: second });
+        assert!(shell.docks()[1].is_summoned() && host.watching_outside_clicks);
+        shell.event(&mut host, &Event::OutsideClick);
+        assert!(shell.docks().iter().all(|d| !d.is_summoned()));
+
+        // Kept on top: both docks stay above windows, summoned or not.
+        let dir = temp("on-top");
+        write(
+            &dir,
+            &Preferences {
+                enabled: true,
+                screen: 0,
+                on_top: true,
+                ..Preferences::default()
+            },
+        );
+        let mut host = two_monitors();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+        assert_eq!(host.edge_watch, None);
+        let raised = host
+            .surfaces
+            .values()
+            .filter(|s| s.spec.name == "dock" && s.spec.layer == Layer::Overlay)
+            .count();
+        assert_eq!(raised, 2);
     }
 
     #[test]

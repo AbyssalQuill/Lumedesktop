@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use lume_dock::{Dock, DockConfig, Kind, Preferences};
-use lume_geometry::Point;
+use lume_geometry::{Edge, Point, Rect};
 use lume_launchpad::{Anchor, Launchpad, LaunchpadConfig};
 use lume_platform::headless::HeadlessHost;
 use lume_platform::{
@@ -27,6 +27,7 @@ fn main() {
             .unwrap_or_else(|| "docs/images".into()),
     );
     std::fs::create_dir_all(&out).expect("output folder");
+    genie_frames(&out.join("genie"));
     for (name, luminance, wallpaper) in [
         ("dark", 0.2, Color::rgb(0x2b, 0x3a, 0x4a)),
         ("light", 0.9, Color::rgb(0xe9, 0xed, 0xf2)),
@@ -125,8 +126,8 @@ fn main() {
     );
     let anchor = Anchor {
         work_area: host.monitors[0].work_area,
-        dock: Some(lume_geometry::Rect::new(900.0, 960.0, 56.0, 62.0)),
-        edge: lume_geometry::Edge::Bottom,
+        dock: Some(Rect::new(900.0, 960.0, 56.0, 62.0)),
+        edge: Edge::Bottom,
     };
     popup.toggle_collection(&mut host, anchor, "games");
     let mut t = 0.0;
@@ -195,8 +196,8 @@ fn launchpad() -> (Launchpad, HeadlessHost) {
     let mut pad = Launchpad::new(LaunchpadConfig::default(), shelf);
     let anchor = Anchor {
         work_area: host.monitors[0].work_area,
-        dock: Some(lume_geometry::Rect::new(700.0, 960.0, 520.0, 62.0)),
-        edge: lume_geometry::Edge::Bottom,
+        dock: Some(Rect::new(700.0, 960.0, 520.0, 62.0)),
+        edge: Edge::Bottom,
     };
     pad.open(&mut host, anchor);
     let surface = host.surface("launchpad").expect("launchpad").0;
@@ -333,12 +334,60 @@ fn plate_length(dock: &Dock) -> f32 {
     )
 }
 
+/// The genie (D42) as the compositor draws it: each frame's strips of a
+/// striped window, at a few points of its way into a dock icon.
+fn genie_frames(base: &Path) {
+    use std::fmt::Write as _;
+    let mut svg = String::from(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="400" viewBox="0 0 1440 400"><rect width="1440" height="400" fill="#2b3a4a"/>"##,
+    );
+    let mut strips = Vec::new();
+    for (n, progress) in [0.0, 0.3, 0.55, 0.8].into_iter().enumerate() {
+        let x0 = n as f32 * 360.0;
+        let window = Rect::new(x0 + 40.0, 24.0, 280.0, 190.0);
+        let icon = Rect::new(x0 + 214.0, 338.0, 40.0, 40.0);
+        let _ = write!(
+            svg,
+            r##"<rect x="{}" y="328" width="240" height="60" rx="18" fill="#ffffff" fill-opacity="0.16"/>"##,
+            x0 + 60.0
+        );
+        let opacity = lume_motion::genie(window, icon, Edge::Bottom, progress, 64, &mut strips);
+        for s in &strips {
+            let light = if (s.source.y() / 24.0) as usize % 2 == 0 {
+                64
+            } else {
+                50
+            };
+            let t = s.target;
+            let _ = write!(
+                svg,
+                r#"<rect x="{}" y="{}" width="{}" height="{}" fill="hsl(205,70%,{light}%)" fill-opacity="{opacity:.2}"/>"#,
+                t.x(),
+                t.y(),
+                t.width(),
+                t.height(),
+            );
+        }
+        let _ = write!(
+            svg,
+            r##"<rect x="{}" y="338" width="40" height="40" rx="9" fill="none" stroke="#ffffff" stroke-opacity="0.7"/>"##,
+            x0 + 214.0
+        );
+    }
+    svg.push_str("</svg>");
+    raster(base, &svg);
+}
+
 fn write(base: &Path, scene: &lume_scene::Scene, wallpaper: Color) {
     let svg = lume_scene::svg::to_svg(scene, &lume_icons::inner, Some(wallpaper));
-    std::fs::write(base.with_extension("svg"), &svg).expect("write svg");
+    raster(base, &svg);
+}
+
+fn raster(base: &Path, svg: &str) {
+    std::fs::write(base.with_extension("svg"), svg).expect("write svg");
     let mut options = resvg::usvg::Options::default();
     options.fontdb_mut().load_system_fonts();
-    let tree = resvg::usvg::Tree::from_str(&svg, &options).expect("valid svg");
+    let tree = resvg::usvg::Tree::from_str(svg, &options).expect("valid svg");
     let size = tree.size().to_int_size();
     let scale = 2.0;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(

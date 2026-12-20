@@ -87,7 +87,7 @@ impl WinApps {
         self.targets.clear();
     }
 
-    fn hwnd(&self, window: WindowId) -> Option<HWND> {
+    pub fn hwnd(&self, window: WindowId) -> Option<HWND> {
         self.windows
             .get(&window.0)
             .map(|&h| HWND(h as _))

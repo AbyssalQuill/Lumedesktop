@@ -19,7 +19,7 @@ pub mod preview;
 
 pub use dock::{Dock, DockConfig, DockRequest};
 pub use items::{Item, Kind};
-pub use prefs::{PlateMaterial, Preferences};
+pub use prefs::{PlateMaterial, Preferences, SummonMode};
 
 #[cfg(test)]
 mod tests;

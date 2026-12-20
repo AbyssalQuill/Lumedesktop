@@ -7,17 +7,20 @@
 //! * [`Tween`]: a value that moves along a [`Curve`] over a fixed duration.
 //! * [`smoothstep`], [`ease_out_cubic`]: the two fixed easings the original
 //!   shell uses for its timed effects.
+//! * [`genie`]: a window pouring into its dock icon, as compositor strips.
 //! * [`Motion`]: the user's motion preference (full or reduced).
 //!
 //! Nothing here touches the OS. Time is passed in as seconds, so every
 //! animation is reproducible in tests.
 
 mod curve;
+mod genie;
 mod spring;
 mod tween;
 
 pub use curve::Curve;
 pub use curve::{ease_out_cubic, smoothstep};
+pub use genie::{Strip, genie};
 pub use spring::{Spring, SpringParams};
 pub use tween::Tween;
 

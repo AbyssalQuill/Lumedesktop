@@ -33,6 +33,12 @@ pub enum Job {
     Launch(PathBuf, Vec<PathBuf>),
     Recycle(Vec<PathBuf>),
     Reveal(PathBuf),
+    /// Minimize or restore a window without the system's animation.
+    Place {
+        window: u64,
+        hwnd: isize,
+        minimize: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -45,6 +51,8 @@ pub enum Done {
     Backdrop(Vec<crate::backdrop::Wallpaper>),
     Shaders(Result<crate::material::Bytecode, String>),
     Recycled(bool),
+    /// A restored window is back (the genie's overlay can go).
+    Placed(u64),
 }
 
 #[derive(Debug, Clone)]
@@ -75,7 +83,7 @@ impl Workers {
 
     pub fn send(&self, job: Job) {
         let queue = match job {
-            Job::Launch(..) | Job::Recycle(_) | Job::Reveal(_) => &self.action,
+            Job::Launch(..) | Job::Recycle(_) | Job::Reveal(_) | Job::Place { .. } => &self.action,
             _ => &self.shell,
         };
         let _ = queue.send(job);
@@ -116,6 +124,14 @@ fn run(rx: &Receiver<Job>, done: &Mutex<Vec<Done>>, notify: isize) {
             Job::Reveal(path) => {
                 crate::shell::reveal(&path);
                 None
+            }
+            Job::Place {
+                window,
+                hwnd,
+                minimize,
+            } => {
+                crate::genie::place(hwnd, minimize);
+                (!minimize).then_some(Done::Placed(window))
             }
         };
         if let Some(result) = result {

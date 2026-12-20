@@ -9,12 +9,15 @@ The Windows backend: `run(app)` drives an `App` with real windows.
 | `surface.rs` | one surface = a click-through visual window (DirectComposition) + an invisible input window clipped to the hit region |
 | `gfx.rs`, `svg.rs` | Direct2D renderer for `Scene`s, text, glyph and image caches |
 | `clock.rs` | frame pacing with `DwmFlush`, sleeping while idle |
+| `mouse.rs` | the one low-level mouse hook, only while needed: outside clicks, the summon edge |
+| `genie.rs` | windows pouring into and out of dock icons as DWM thumbnail strips (D42) |
+| `text_input.rs` | keys, text, the IME and the clipboard |
 | `worker.rs` | background threads (shell questions, user actions) |
 | `programs.rs` | taskbar-window scan grouped by executable |
 | `shell.rs` | shortcuts, icons, program names, launch, recycle |
 | `apps.rs` | `Apps`: caches + window activation pipeline |
 | `menus.rs`, `tray.rs` | context menus with Explorer's menu, Start, Win+X, tray overflow |
-| `drop.rs` | OLE file drops |
+| `drop.rs` | OLE file drops (dragging out is in `shell.rs`) |
 | `zorder.rs` | keeping desktop-layer surfaces just above the desktop |
 | `backdrop.rs` | wallpaper brightness grid for adaptive ink |
 | `monitors.rs` | monitors and logical/physical conversion |

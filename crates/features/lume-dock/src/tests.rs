@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use lume_geometry::Point;
+use lume_geometry::{Edge, Point};
 use lume_platform::headless::{AppCall, HeadlessHost};
 use lume_platform::{
     App, AppWindow, Button, DropEvent, Event, Modifiers, PointerEvent, Program, SurfaceId,
@@ -225,6 +225,45 @@ fn clicks_launch_focus_minimize_and_cycle() {
         [AppCall::Focus(WindowId(3))],
         "cycles to the back-most window"
     );
+}
+
+#[test]
+fn with_animation_on_windows_pour_into_and_out_of_their_icon() {
+    let mut rig = Rig::new(
+        &[r"C:\A\Mail.lnk"],
+        vec![program(r"C:\A\Mail.exe", 1, true)],
+    );
+    rig.dock.prefs.animation = true;
+    let mail = rig.index(Kind::Pinned, "Mail");
+    let at = rig.center(mail);
+    rig.click(at);
+    let (window, genie, minimizing) = rig.host.genies[0];
+    assert_eq!((window, minimizing), (WindowId(1), true));
+    assert_eq!(genie.edge, Edge::Bottom);
+    assert!((genie.seconds - 0.4).abs() < 1e-6);
+    let origin = rig.host.surface("dock").unwrap().1.spec.bounds.origin;
+    let on_screen = Point::new(origin.x + at.x, origin.y + at.y);
+    assert!(
+        genie.icon.contains(on_screen),
+        "{:?} {on_screen:?}",
+        genie.icon
+    );
+    assert_eq!(rig.host.apps.calls, [AppCall::Minimize(WindowId(1))]);
+    // Not in front: it comes back out of the icon.
+    let mut rig = Rig::new(&[], vec![program(r"C:\B\Code.exe", 2, false)]);
+    rig.dock.prefs.animation = true;
+    let at = rig.center(rig.index(Kind::Running, "Code"));
+    rig.click(at);
+    assert_eq!(rig.host.genies.len(), 1);
+    assert!(!rig.host.genies[0].2);
+    assert_eq!(rig.host.apps.calls, [AppCall::Focus(WindowId(1))]);
+    // Restoring can be left plain.
+    let mut rig = Rig::new(&[], vec![program(r"C:\B\Code.exe", 2, false)]);
+    rig.dock.prefs.animation = true;
+    rig.dock.prefs.animate_restore = false;
+    let at = rig.center(rig.index(Kind::Running, "Code"));
+    rig.click(at);
+    assert!(rig.host.genies.is_empty());
 }
 
 #[test]

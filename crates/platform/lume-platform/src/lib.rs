@@ -17,7 +17,7 @@ pub mod headless;
 
 use std::path::{Path, PathBuf};
 
-use lume_geometry::{Point, Rect, Scale, Size};
+use lume_geometry::{Edge, Point, Rect, Scale, Size};
 use lume_motion::Motion;
 use lume_scene::{ImageId, Scene};
 
@@ -231,6 +231,11 @@ pub enum Event {
         token: u32,
         paths: Vec<PathBuf>,
     },
+    /// The pointer was pushed against the watched edge of `monitor`
+    /// ([`Host::watch_screen_edge`]).
+    EdgeTouched {
+        monitor: MonitorId,
+    },
     /// A [`Host::drag_out`] drag ended; `dropped` when something took it.
     DraggedOut {
         token: u32,
@@ -254,6 +259,16 @@ pub struct AppWindow {
     pub id: WindowId,
     pub title: String,
     pub minimized: bool,
+}
+
+/// The dock icon a window pours into or out of, with the genie (D42).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Genie {
+    /// The icon, screen DIPs.
+    pub icon: Rect,
+    /// The dock's edge: the window pours toward it.
+    pub edge: Edge,
+    pub seconds: f32,
 }
 
 /// A running program with taskbar windows, grouped by executable.
@@ -449,6 +464,14 @@ pub trait Host {
     /// focus. Windows allows this right after the user's own input (a
     /// click on the dock, a hotkey), which is when features ask.
     fn focus(&mut self, id: SurfaceId);
+
+    /// Minimizes `window` into its dock icon with the genie, drawn by the
+    /// compositor from the live window; where it can't be drawn (a hung or
+    /// protected window), as [`Apps::minimize`].
+    fn minimize_into(&mut self, window: WindowId, genie: Genie);
+    /// Restores a minimized `window` out of its dock icon and focuses it;
+    /// a window that isn't minimized is just focused ([`Apps::focus`]).
+    fn restore_from(&mut self, window: WindowId, genie: Genie) -> Result<(), PlatformError>;
     /// Turns the IME on for the focused surface, with its candidate list
     /// next to `caret` (scene units), or off with `None`.
     fn set_text_input(&mut self, id: SurfaceId, caret: Option<Rect>);
@@ -464,6 +487,13 @@ pub trait Host {
     /// click elsewhere). Off by default; costs a system-wide mouse hook
     /// while on, so features turn it on only for as long as they need it.
     fn watch_outside_clicks(&mut self, on: bool);
+    /// While `Some`, posts [`Event::EdgeTouched`] each time the pointer is
+    /// pushed against that edge of a monitor, with no button held and not
+    /// over the taskbar. Where the taskbar holds that edge, a thin band
+    /// just inside the work area counts, after a short rest, so the
+    /// taskbar keeps every pixel of its own. Watching costs nothing on
+    /// other moves (`dock_summon_edge.h`).
+    fn watch_screen_edge(&mut self, edge: Option<Edge>);
 
     /// Opens a context menu at `at` (scene units of `surface`). The choice
     /// arrives as [`Event::Menu`] with the same `token`.

@@ -130,14 +130,14 @@ instead of keeping closed windows. Only the cards take input, so the gaps
 between them click through like the original's transparent pixels.
 Minimized windows show the app icon on a plain panel; the original used a
 snapshot taken by its global minimize hook, which this rewrite does not
-install (#35, #44).
+install (#35, #44; D42).
 
 **D25. Summon.** The shortcut (default Win+Insert) raises the dock under the
 pointer above every window, fullscreen apps included (#139), and any click
 outside Lume puts it back. "Outside" means a window of another process, so
 Lume's menus and popups never dismiss it. The system-wide mouse hook exists
-only while the dock is raised. Edge summon (#137, #127) is not back yet; it
-returns as an option with the taskbar work.
+only while the dock is raised. Edge summon (#137, #127) is back as an option
+(D43).
 
 **D26. One dock per monitor.** `screen` 0 puts a dock on every monitor, all
 sharing one settings file: a change in one updates the others. Docks follow
@@ -257,4 +257,42 @@ Collection tiles have no path and stay inside, where the original passed its
 made-up collection key to the shell. Only one path is dragged, so the
 original's fallback to `CF_HDROP` for items from several folders is not
 needed yet.
+
+**D42. The genie without injection.** The original injected a hook DLL into
+every GUI process (CBT `HCBT_MINMAX`) to snapshot windows and suppress their
+own animation; it crashed taskhostw and svchost (#44), could not reach
+elevated windows, and parked failed windows at −21333 where they were lost
+(#35, #172). Here the genie plays only for minimizes and restores the dock
+starts, which is where the original's dock mode played it too. An overlay of
+Lume's holds one DWM thumbnail of the live window per row band (64 bands);
+each frame only moves the bands along the original's curve
+(`dock_genie_renderer.cpp:31-68`, now `lume_motion::genie`, with its fade
+over the last 14 %). No pixels are copied, nothing is cached, and nothing
+runs in another process. The window changes state with
+`SetWindowPlacement`, which does not play the system animation, on the
+action worker, so a hung window never stalls the UI thread; where that is
+refused (an elevated window) it falls back to `ShowWindowAsync` and both
+animations play. Minimizing covers the window with its own image first and
+minimizes it on the next frame; restoring plays out of the icon and lets the
+overlay go one frame after the window is back. Settings stay the
+original's: off by default, 400 ms (50–2000), restore separately
+switchable. The original's launch and close effects needed its hook (a
+window must be hidden before it first shows, or imaged before it is
+destroyed) and are not drawn. Reduced motion turns the genie off. Still to
+confirm on Windows: that `SetWindowPlacement` skips the system animation on
+every build, and that a minimized window's thumbnail reports its restored
+size.
+
+**D43. Edge summon and keeping the dock on top.** `summonMode` is read and
+kept again (the original rewrote `edge` to `shortcut` on load, #137). With
+`edge`, pushing the pointer against the dock's edge of a monitor raises that
+monitor's dock as the shortcut does, and a click outside puts it back. The
+band is the outermost pixel row, or, where the taskbar holds that edge, four
+rows inside the work area after a 150 ms rest, so the taskbar keeps every
+pixel (`dock_summon_edge.h`); it counts only on arrival, with no button held
+and not over the taskbar, and never under a fullscreen app (#127). One
+low-level mouse hook serves this and the outside-click watch, installed only
+while one is on; it reads a few cached rects per move and only posts. The
+new `onTop` setting (#8, #160; written only when on) keeps the dock above
+windows; fullscreen apps still hide it.
 

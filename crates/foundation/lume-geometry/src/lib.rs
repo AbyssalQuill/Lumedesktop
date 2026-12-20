@@ -332,9 +332,45 @@ pub fn popup_origin(space: Rect, anchor: Rect, edge: Edge, size: Size) -> Point 
     )
 }
 
+/// The band of a monitor that summons a dock on `edge`, and whether the
+/// pointer must rest there first (`dock_summon_edge.h`): the outermost
+/// pixel row, or, where the taskbar holds that edge, four rows just inside
+/// the work area, so the taskbar keeps all of its own.
+pub fn edge_band(bounds: Rect, work: Rect, edge: Edge) -> (Rect, bool) {
+    let occupied = !work.size.is_empty()
+        && match edge {
+            Edge::Bottom => work.bottom() < bounds.bottom(),
+            Edge::Top => work.y() > bounds.y(),
+            Edge::Left => work.x() > bounds.x(),
+            Edge::Right => work.right() < bounds.right(),
+        };
+    let (r, depth) = if occupied { (work, 4.0) } else { (bounds, 1.0) };
+    let band = match edge {
+        Edge::Bottom => Rect::new(r.x(), r.bottom() - depth, r.width(), depth),
+        Edge::Top => Rect::new(r.x(), r.y(), r.width(), depth),
+        Edge::Left => Rect::new(r.x(), r.y(), depth, r.height()),
+        Edge::Right => Rect::new(r.right() - depth, r.y(), depth, r.height()),
+    };
+    (band, occupied)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_summon_band_leaves_the_taskbar_alone() {
+        let screen = Rect::new(0.0, 0.0, 1920.0, 1080.0);
+        let (band, rest) = edge_band(screen, screen, Edge::Bottom);
+        assert_eq!((band, rest), (Rect::new(0.0, 1079.0, 1920.0, 1.0), false));
+        assert!(band.contains(Point::new(500.0, 1079.0)));
+        let work = Rect::new(0.0, 0.0, 1920.0, 1032.0);
+        let (band, rest) = edge_band(screen, work, Edge::Bottom);
+        assert_eq!((band, rest), (Rect::new(0.0, 1028.0, 1920.0, 4.0), true));
+        // The taskbar at the bottom does not hold the left edge.
+        let (band, rest) = edge_band(screen, work, Edge::Left);
+        assert_eq!((band, rest), (Rect::new(0.0, 0.0, 1.0, 1080.0), false));
+    }
 
     #[test]
     fn rect_contains_is_half_open() {

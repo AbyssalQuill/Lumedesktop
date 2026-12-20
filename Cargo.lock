@@ -241,6 +241,7 @@ dependencies = [
  "lume-geometry",
  "lume-icons",
  "lume-launchpad",
+ "lume-motion",
  "lume-platform",
  "lume-scene",
  "lume-shelf",

@@ -6,7 +6,7 @@ What has been checked, and how. Updated with every milestone.
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | 101 tests pass (geometry, motion, config, shelf, scene, icons, material, dock, launchpad, shell) |
+| `cargo test --workspace` | 106 tests pass (geometry, motion, config, shelf, scene, icons, material, dock, launchpad, shell) |
 | `cargo clippy --workspace --all-targets` (pedantic) | clean |
 | `cargo clippy --workspace --target x86_64-pc-windows-msvc` | clean, including the Windows backend and `lume.exe` |
 | `lume-material` outline constants | equal to the original C++ (`studio-shape.h`, built with g++) for four lens sizes and DPIs |
