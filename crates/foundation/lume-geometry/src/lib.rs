@@ -299,6 +299,39 @@ impl Edge {
     }
 }
 
+/// The part of `work` on the screen side of `anchor`, `gap` away from it
+/// (the original's `dock_popup_bounds.h`).
+pub fn space_beside(work: Rect, anchor: Rect, edge: Edge, gap: f32) -> Rect {
+    let (mut l, mut t, mut r, mut b) = (work.x(), work.y(), work.right(), work.bottom());
+    match edge {
+        Edge::Top => t = (anchor.bottom() + gap).clamp(t, b),
+        Edge::Left => l = (anchor.right() + gap).clamp(l, r),
+        Edge::Right => r = (anchor.x() - gap).clamp(l, r),
+        Edge::Bottom => b = (anchor.y() - gap).clamp(t, b),
+    }
+    Rect::new(l, t, r - l, b - t)
+}
+
+/// Where a popup of `size` goes in `space`: against the dock, centered on
+/// `anchor` along it, kept inside.
+pub fn popup_origin(space: Rect, anchor: Rect, edge: Edge, size: Size) -> Point {
+    let c = anchor.center();
+    let x = match edge {
+        Edge::Left => space.x(),
+        Edge::Right => space.right() - size.width,
+        _ => c.x - size.width / 2.0,
+    };
+    let y = match edge {
+        Edge::Top => space.y(),
+        Edge::Bottom => space.bottom() - size.height,
+        _ => c.y - size.height / 2.0,
+    };
+    Point::new(
+        x.clamp(space.x(), (space.right() - size.width).max(space.x())),
+        y.clamp(space.y(), (space.bottom() - size.height).max(space.y())),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

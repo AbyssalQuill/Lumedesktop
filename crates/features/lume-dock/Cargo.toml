@@ -13,6 +13,7 @@ lume-icons.workspace = true
 lume-motion.workspace = true
 lume-platform.workspace = true
 lume-scene.workspace = true
+lume-shelf.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

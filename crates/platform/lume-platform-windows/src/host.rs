@@ -10,15 +10,15 @@ use lume_platform::{
     ShellCommand, SurfaceId, SurfaceSpec, TimerId,
 };
 use lume_scene::Scene;
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
-    UnregisterHotKey,
+    SetFocus, UnregisterHotKey,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, HHOOK, KillTimer, SPI_GETCLIENTAREAANIMATION,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, SetWindowsHookExW, SystemParametersInfoW,
-    UnhookWindowsHookEx, WH_MOUSE_LL,
+    GetCaretBlinkTime, GetCursorPos, HHOOK, KillTimer, SPI_GETCLIENTAREAANIMATION,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetTimer, SetWindowsHookExW,
+    SystemParametersInfoW, UnhookWindowsHookEx, WH_MOUSE_LL,
 };
 
 use crate::apps::WinApps;
@@ -265,6 +265,51 @@ impl Host for WinHost {
         let mut p = POINT::default();
         unsafe { GetCursorPos(&mut p) }.ok()?;
         Some(monitors::to_logical_point(&self.displays, p.x, p.y))
+    }
+
+    fn focus(&mut self, id: SurfaceId) {
+        let Some(hwnd) = self
+            .surfaces
+            .get(&id)
+            .filter(|s| s.spec.keyboard)
+            .and_then(|s| s.input)
+        else {
+            return;
+        };
+        unsafe {
+            let _ = SetForegroundWindow(hwnd);
+            let _ = SetFocus(Some(hwnd));
+        }
+    }
+
+    fn set_text_input(&mut self, id: SurfaceId, caret: Option<Rect>) {
+        let Some(s) = self.surfaces.get(&id) else {
+            return;
+        };
+        let Some(hwnd) = s.input else { return };
+        let k = s.pixels_per_unit();
+        let caret = caret.map(|c| RECT {
+            left: (c.x() * k).round() as i32,
+            top: (c.y() * k).round() as i32,
+            right: (c.right() * k).round() as i32,
+            bottom: (c.bottom() * k).round() as i32,
+        });
+        crate::text_input::set(hwnd, caret);
+    }
+
+    fn caret_blink(&self) -> Option<f64> {
+        match unsafe { GetCaretBlinkTime() } {
+            0 | u32::MAX => None,
+            ms => Some(f64::from(ms) / 1000.0),
+        }
+    }
+
+    fn clipboard_text(&self) -> Option<String> {
+        crate::text_input::clipboard_text(self.owner)
+    }
+
+    fn set_clipboard_text(&mut self, text: &str) {
+        crate::text_input::set_clipboard_text(self.owner, text);
     }
 
     fn watch_outside_clicks(&mut self, on: bool) {

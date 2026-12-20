@@ -182,3 +182,40 @@ wallpaper atlas, tint, still grain and top rim, painted at most 384 px long
 and stretched (`material/acrylic_background.cpp`). The same atlas gives the
 dock's glyph brightness, now with the real wallpaper placement instead of a
 stretched image.
+
+**D32. One shared shelf.** What the launchpad lists (added and hidden
+items, the saved order, collections) is shared with the dock, so it lives
+in its own foundation crate, `lume-shelf`, rather than inside either
+feature. It is still stored in `dock-preferences.json` under the original's
+keys (`added`, `removed`, `order`, `collections`), so an existing install
+keeps its launchpad. The popup placement next to a dock moved to
+`lume-geometry` for the same reason.
+
+**D33. Esc clears a search before closing.** The original closed the
+launchpad on Esc even with a query typed. Now the first Esc empties the
+field and the second closes, as on macOS. With an empty field the left and
+right arrows turn pages (the original did that only when the field had no
+focus).
+
+**D34. Lume draws its own search field.** The original kept a hidden
+Win32 `EDIT` for typing, selection, clipboard and the IME, and copied its
+pixels into the panel, which needed several workarounds for flicker
+(L:1945-2240). The rewrite edits text itself (`lume-launchpad/field.rs`:
+caret, selection, word moves, clipboard, one-step undo) and draws the IME
+composition inline; only the IME's candidate list is Windows', placed under
+the caret. Keyboard focus, keys, text, composition and the clipboard are
+part of the platform contract, so other features (renaming, the organizer
+search) reuse them.
+
+**D35. Waits are timers, not frames.** The caret blinks on a host timer
+at the system blink rate, and resting at the grid's edge while dragging
+turns the page on a 550 ms timer, so a launchpad that is open but still
+draws nothing between blinks. The original stepped every frame while an
+item was dragged.
+
+**D36. The dragged item stays on the launchpad's surface.** The original
+gave the dragged icon its own topmost window so it could leave the panel and
+reach the dock. Here it moves within the launchpad's surface, which has a
+96 DIP margin for the opening spring and the glass shadow. Dragging out to
+the dock or the desktop comes with the collection view (ROADMAP 6b).
+

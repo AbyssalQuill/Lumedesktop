@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 
-use lume_platform::{Program, TargetInfo};
+use lume_platform::{DesktopItem, Program, TargetInfo};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
@@ -22,6 +22,8 @@ pub enum Job {
     Describe(PathBuf),
     Icon(PathBuf, u32),
     Programs,
+    /// List the files on the desktop.
+    Desktop,
     /// Read the wallpaper; `full` also keeps monitor-sized images for glass.
     Backdrop {
         full: bool,
@@ -38,6 +40,7 @@ pub enum Done {
     /// Straight-alpha BGRA pixels, or `None` when the shell has no icon.
     Icon(PathBuf, u32, Option<(u32, u32, Vec<u8>)>),
     Programs(Vec<Program>, Vec<(u64, isize)>),
+    Desktop(Vec<DesktopItem>),
     Backdrop(Vec<crate::backdrop::Wallpaper>),
     Shaders(Result<crate::material::Bytecode, String>),
     Recycled(bool),
@@ -101,6 +104,7 @@ fn run(rx: &Receiver<Job>, done: &Mutex<Vec<Done>>, notify: isize) {
                 let (list, windows) = programs.scan();
                 Some(Done::Programs(list, windows))
             }
+            Job::Desktop => Some(Done::Desktop(crate::shell::desktop_items())),
             Job::Backdrop { full } => Some(Done::Backdrop(crate::backdrop::sample(full))),
             Job::Shaders => Some(Done::Shaders(crate::material::load_shaders())),
             Job::Launch(target, files) => {

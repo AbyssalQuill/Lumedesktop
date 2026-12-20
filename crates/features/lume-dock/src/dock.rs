@@ -39,7 +39,11 @@ pub struct DockConfig {
 pub enum DockRequest {
     /// [`Dock::prefs`] changed: save it and update other docks.
     PrefsChanged,
-    ToggleLaunchpad,
+    /// Open or close the launchpad next to this dock; `plate` is the
+    /// dock's plate on screen.
+    ToggleLaunchpad {
+        plate: Rect,
+    },
     /// An app was activated: close the launchpad and the collection popup.
     HideOverlays,
     ToggleCollection {
@@ -573,6 +577,7 @@ impl Dock {
                 bounds,
                 input: true,
                 accepts_drops: true,
+                keyboard: false,
             };
             if let Ok(id) = host.create_surface(spec) {
                 host.set_visible(id, self.visible);
@@ -873,7 +878,9 @@ impl Dock {
     pub(crate) fn activate(&mut self, host: &mut dyn Host, i: usize, mods: Modifiers) {
         let item = self.items[i].clone();
         match item.kind {
-            Kind::Launchpad => self.requests.push(DockRequest::ToggleLaunchpad),
+            Kind::Launchpad => self.requests.push(DockRequest::ToggleLaunchpad {
+                plate: self.frame.to_screen(self.frame.rect(self.plate_rect())),
+            }),
             Kind::StartMenu => {
                 if !(mods.ctrl || mods.alt || mods.shift || mods.win) {
                     self.requests.push(DockRequest::HideOverlays);
@@ -962,6 +969,7 @@ impl Dock {
                     bounds: Rect::default(),
                     input: false,
                     accepts_drops: false,
+                    keyboard: false,
                 };
                 self.ghost = host.create_surface(spec).ok();
                 if let Some(g) = self.ghost {

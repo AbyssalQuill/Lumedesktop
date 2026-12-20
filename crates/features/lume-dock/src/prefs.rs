@@ -12,10 +12,9 @@ use lume_geometry::Edge;
 use lume_platform::{Hotkey, Modifiers};
 use serde::{Deserialize, Serialize};
 
+pub use lume_shelf::{Collection, MAX_ADDED, Shelf, path_key};
+
 pub const MAX_PINNED: usize = 32;
-pub const MAX_ADDED: usize = 200;
-pub const MAX_ORDER: usize = 1000;
-pub const MAX_COLLECTIONS: usize = 32;
 
 /// Win+Insert: modifiers × 256 + virtual key; modifier bits 1 Alt, 2 Ctrl,
 /// 4 Shift, 8 Win.
@@ -37,15 +36,6 @@ pub enum Anchor {
     /// Left for horizontal docks, top for vertical ones.
     Start,
     End,
-}
-
-/// A launchpad folder, optionally kept on the dock ("收纳").
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(default)]
-pub struct Collection {
-    pub id: String,
-    pub title: String,
-    pub paths: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -99,10 +89,10 @@ pub struct Preferences {
     pub lume_visible: bool,
     pub lume_position: usize,
     pub pinned: Vec<PathBuf>,
-    pub added: Vec<PathBuf>,
-    pub removed: Vec<PathBuf>,
-    pub order: Vec<String>,
-    pub collections: Vec<Collection>,
+    /// The launchpad's items, order and collections (shared with it).
+    #[serde(flatten)]
+    pub shelf: Shelf,
+    /// Collections also shown on the dock.
     pub dock_collections: Vec<String>,
 }
 
@@ -150,10 +140,7 @@ impl Default for Preferences {
             lume_visible: true,
             lume_position: 0,
             pinned: Vec::new(),
-            added: Vec::new(),
-            removed: Vec::new(),
-            order: Vec::new(),
-            collections: Vec::new(),
+            shelf: Shelf::default(),
             dock_collections: Vec::new(),
         }
     }
@@ -188,14 +175,6 @@ pub fn valid_summon(code: u32) -> bool {
         || (vk == 27 && ctrl && shift)
         || (vk == 115 && alt)
         || (win && matches!(vk, 68 | 69 | 82)))
-}
-
-/// Case-insensitive identity of a Windows path.
-pub fn path_key(p: &Path) -> String {
-    p.to_string_lossy()
-        .replace('/', "\\")
-        .trim_end_matches('\\')
-        .to_lowercase()
 }
 
 impl Preferences {
@@ -241,14 +220,14 @@ impl Preferences {
         self.icon_spacing = self.icon_spacing.clamp(4, 24);
         self.launchpad_scale = self.launchpad_scale.clamp(60, 140);
         self.launchpad_icon_scale = self.launchpad_icon_scale.clamp(50, 120);
-        dedupe(&mut self.pinned, MAX_PINNED);
-        dedupe(&mut self.added, MAX_ADDED);
-        dedupe(&mut self.removed, MAX_ORDER);
-        self.order.truncate(MAX_ORDER);
-        self.collections
-            .retain(|c| valid_id(&c.id) && !c.title.trim().is_empty());
-        self.collections.truncate(MAX_COLLECTIONS);
-        let ids: Vec<String> = self.collections.iter().map(|c| c.id.clone()).collect();
+        lume_shelf::dedupe(&mut self.pinned, MAX_PINNED);
+        self.shelf.normalize();
+        let ids: Vec<String> = self
+            .shelf
+            .collections
+            .iter()
+            .map(|c| c.id.clone())
+            .collect();
         self.dock_collections.retain(|id| ids.contains(id));
         self.dock_collections.dedup();
         self.lume_position = self.lume_position.min(self.pinned.len());
@@ -354,7 +333,7 @@ impl Preferences {
     }
 
     pub fn collection(&self, id: &str) -> Option<&Collection> {
-        self.collections.iter().find(|c| c.id == id)
+        self.shelf.collection(id)
     }
 
     /// Moves `paths` into collection `id`, out of the dock and any other
@@ -365,40 +344,9 @@ impl Preferences {
         }
         for path in paths {
             self.unpin(path);
-            let k = path_key(path);
-            for c in &mut self.collections {
-                c.paths.retain(|p| path_key(p) != k);
-            }
         }
-        let c = self
-            .collections
-            .iter_mut()
-            .find(|c| c.id == id)
-            .expect("checked above");
-        c.paths.extend(paths.iter().cloned());
-        dedupe(&mut c.paths, MAX_ADDED);
-        true
+        self.shelf.collect(id, paths)
     }
-}
-
-fn dedupe(paths: &mut Vec<PathBuf>, max: usize) {
-    let mut seen = Vec::with_capacity(paths.len());
-    paths.retain(|p| {
-        let k = path_key(p);
-        if k.is_empty() || seen.contains(&k) {
-            return false;
-        }
-        seen.push(k);
-        true
-    });
-    paths.truncate(max);
-}
-
-fn valid_id(id: &str) -> bool {
-    (1..=64).contains(&id.len())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 #[cfg(test)]

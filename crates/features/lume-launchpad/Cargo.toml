@@ -1,0 +1,18 @@
+[package]
+name = "lume-launchpad"
+description = "The launchpad: desktop items in a paged glass panel with search, ported from the original shell."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lume-geometry.workspace = true
+lume-motion.workspace = true
+lume-platform.workspace = true
+lume-scene.workspace = true
+lume-shelf.workspace = true
+
+[lints]
+workspace = true

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use lume_geometry::Size;
-use lume_platform::{Apps, PlatformError, Program, TargetInfo, WindowId};
+use lume_platform::{Apps, DesktopItem, PlatformError, Program, TargetInfo, WindowId};
 use lume_scene::ImageId;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
@@ -40,6 +40,7 @@ pub struct WinApps {
     pub workers: Workers,
     pub programs: Vec<Program>,
     pub windows: HashMap<u64, isize>,
+    pub desktop: Vec<DesktopItem>,
     targets: HashMap<String, Option<TargetInfo>>,
     pending_targets: RefCell<HashSet<String>>,
     pub icons: HashMap<(String, u32), Option<ImageId>>,
@@ -53,6 +54,7 @@ impl WinApps {
             workers,
             programs: Vec::new(),
             windows: HashMap::new(),
+            desktop: Vec::new(),
             targets: HashMap::new(),
             pending_targets: RefCell::new(HashSet::new()),
             icons: HashMap::new(),
@@ -190,5 +192,13 @@ impl Apps for WinApps {
         }
         let size = Size::new((r.right - r.left) as f32, (r.bottom - r.top) as f32);
         (!size.is_empty()).then_some(size)
+    }
+
+    fn desktop_items(&self) -> Vec<DesktopItem> {
+        self.desktop.clone()
+    }
+
+    fn refresh_desktop(&mut self) {
+        self.workers.send(Job::Desktop);
     }
 }

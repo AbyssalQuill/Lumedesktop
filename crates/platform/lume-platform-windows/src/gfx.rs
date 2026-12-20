@@ -323,14 +323,21 @@ impl Gfx {
             );
             dc.Clear(Some(&color(Color::TRANSPARENT)));
         }
-        let mut layers = 0;
+        let mut pushed = Vec::new();
         self.transforms.clear();
         self.nested_scale = 1.0;
         for op in scene.ops() {
-            self.op(op, scale * self.nested_scale, &mut layers, extras);
+            self.op(op, scale * self.nested_scale, &mut pushed, extras);
         }
-        for _ in 0..layers {
-            unsafe { dc.PopLayer() };
+        // Close what an unbalanced scene left open, innermost first.
+        for clip in pushed.into_iter().rev() {
+            unsafe {
+                if clip {
+                    dc.PopAxisAlignedClip();
+                } else {
+                    dc.PopLayer();
+                }
+            }
         }
         let result = unsafe { dc.EndDraw(None, None) };
         unsafe { dc.SetTarget(None) };
@@ -342,7 +349,9 @@ impl Gfx {
         &self.brush
     }
 
-    fn op(&mut self, op: &Op, scale: f32, layers: &mut usize, extras: &Extras<'_>) {
+    /// Draws one op. `pushed` holds the open layers (`false`) and clips
+    /// (`true`), which Direct2D needs closed in order.
+    fn op(&mut self, op: &Op, scale: f32, pushed: &mut Vec<bool>, extras: &Extras<'_>) {
         let dc = self.d2d.clone();
         match op {
             Op::Backdrop {
@@ -548,7 +557,11 @@ impl Gfx {
                     ..Default::default()
                 };
                 unsafe { dc.PushLayer(&params, None) };
-                *layers += 1;
+                pushed.push(false);
+            }
+            Op::PushClip(r) => {
+                unsafe { dc.PushAxisAlignedClip(&rect(*r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
+                pushed.push(true);
             }
             // Drawn by DWM over the surface (`Surface::sync_thumbnails`).
             Op::Thumbnail { .. } => {}
@@ -577,10 +590,13 @@ impl Gfx {
                     unsafe { dc.SetTransform(&saved) };
                 }
             }
-            Op::PopOpacity => {
-                if *layers > 0 {
-                    unsafe { dc.PopLayer() };
-                    *layers -= 1;
+            Op::PopOpacity | Op::PopClip => {
+                // Pops whatever is innermost, so a mismatched pop cannot
+                // unbalance Direct2D.
+                match pushed.pop() {
+                    Some(true) => unsafe { dc.PopAxisAlignedClip() },
+                    Some(false) => unsafe { dc.PopLayer() },
+                    None => {}
                 }
             }
         }

@@ -32,7 +32,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, GWLP_USERDATA, HWND_TOPMOST, LWA_ALPHA, SW_HIDE,
     SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetLayeredWindowAttributes,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
     WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows_core::{Result, w};
@@ -217,10 +217,16 @@ impl Surface {
             SetLayeredWindowAttributes(visual, COLORREF(0), 255, LWA_ALPHA)?;
             SetWindowLongPtrW(visual, GWLP_USERDATA, id.0 as isize);
         }
+        // Keyboard surfaces take focus when clicked or asked to.
+        let activate = if spec.keyboard {
+            WINDOW_EX_STYLE(0)
+        } else {
+            WS_EX_NOACTIVATE
+        };
         let input = if spec.input {
             let hwnd = unsafe {
                 CreateWindowExW(
-                    WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | topmost,
+                    WS_EX_LAYERED | WS_EX_TOOLWINDOW | activate | topmost,
                     w!("LumeInput"),
                     w!("Lume"),
                     WS_POPUP,
@@ -685,6 +691,7 @@ impl Surface {
             }
             if let Some(input) = self.input {
                 let _ = windows::Win32::System::Ole::RevokeDragDrop(input);
+                crate::text_input::forget(input);
                 let _ = DestroyWindow(input);
             }
             let _ = DestroyWindow(self.visual);

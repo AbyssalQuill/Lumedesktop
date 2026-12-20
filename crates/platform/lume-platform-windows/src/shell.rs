@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use lume_platform::TargetInfo;
+use lume_platform::{DesktopItem, TargetInfo};
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
@@ -13,14 +13,16 @@ use windows::Win32::Storage::FileSystem::{
     FILE_FLAGS_AND_ATTRIBUTES, GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ,
+    CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM_READ,
 };
 use windows::Win32::UI::Shell::{
-    FOF_ALLOWUNDO, FOF_NOCONFIRMMKDIR, FOFX_RECYCLEONDELETE, FileOperation, IFileOperation,
-    IShellItem, IShellItemImageFactory, IShellLinkW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
+    FOF_ALLOWUNDO, FOF_NOCONFIRMMKDIR, FOFX_RECYCLEONDELETE, FOLDERID_Desktop,
+    FOLDERID_PublicDesktop, FileOperation, IFileOperation, IShellItem, IShellItemImageFactory,
+    IShellLinkW, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
     SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHFILEINFOW, SHGFI_DISPLAYNAME, SHGetFileInfoW,
-    SHGetNameFromIDList, SIGDN_DESKTOPABSOLUTEPARSING, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
-    SLGP_RAWPATH, SLR_NO_UI, SLR_NOSEARCH, SLR_NOTRACK, ShellExecuteExW, ShellLink,
+    SHGetKnownFolderPath, SHGetNameFromIDList, SIGDN_DESKTOPABSOLUTEPARSING, SIIGBF_BIGGERSIZEOK,
+    SIIGBF_ICONONLY, SLGP_RAWPATH, SLR_NO_UI, SLR_NOSEARCH, SLR_NOTRACK, ShellExecuteExW,
+    ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows_core::{Interface, PCWSTR, w};
@@ -100,8 +102,8 @@ fn resolve_link(path: &Path) -> Option<(Option<PathBuf>, bool)> {
         if let Ok(pidl) = link.GetIDList() {
             if let Ok(name) = SHGetNameFromIDList(pidl, SIGDN_DESKTOPABSOLUTEPARSING) {
                 let s = name.to_string().unwrap_or_default().to_lowercase();
-                windows::Win32::System::Com::CoTaskMemFree(Some(name.0.cast()));
-                windows::Win32::System::Com::CoTaskMemFree(Some(pidl.cast()));
+                CoTaskMemFree(Some(name.0.cast()));
+                CoTaskMemFree(Some(pidl.cast()));
                 if s.contains(RECYCLE_BIN) {
                     return Some((None, true));
                 }
@@ -273,6 +275,42 @@ pub fn launch(target: &Path, files: &[PathBuf]) {
     };
     unsafe {
         let _ = ShellExecuteExW(&mut info);
+    }
+}
+
+/// The files and folders on the user's and the public desktop, hidden and
+/// system files left out (`desktop.ini` among them).
+pub fn desktop_items() -> Vec<DesktopItem> {
+    use std::os::windows::fs::MetadataExt;
+    const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4;
+    let mut items = Vec::new();
+    for folder in [FOLDERID_Desktop, FOLDERID_PublicDesktop] {
+        let Some(dir) = known_folder(&folder) else {
+            continue;
+        };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.file_attributes() & HIDDEN_OR_SYSTEM == 0 {
+                items.push(DesktopItem {
+                    path: entry.path(),
+                    folder: meta.is_dir(),
+                });
+            }
+        }
+    }
+    items.sort_by(|a, b| a.path.cmp(&b.path));
+    items
+}
+
+fn known_folder(id: &windows_core::GUID) -> Option<PathBuf> {
+    unsafe {
+        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+        let path = p.to_string().ok().map(PathBuf::from);
+        CoTaskMemFree(Some(p.0 as *const _));
+        path
     }
 }
 

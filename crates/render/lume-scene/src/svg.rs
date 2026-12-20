@@ -33,6 +33,7 @@ pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -
     let _ = write!(out, r#"<g transform="scale({k})">"#);
     let mut defs = String::new();
     let mut depth = 0usize;
+    let mut clips = 0usize;
     for (n, op) in scene.ops().iter().enumerate() {
         match op {
             Op::Backdrop {
@@ -249,7 +250,19 @@ pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -
                 );
                 depth += 1;
             }
-            Op::PopOpacity | Op::PopTransform => {
+            Op::PushClip(r) => {
+                let _ = write!(
+                    out,
+                    r#"<clipPath id="clip{clips}"><rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}"/></clipPath><g clip-path="url(#clip{clips})">"#,
+                    r.x(),
+                    r.y(),
+                    r.width(),
+                    r.height()
+                );
+                clips += 1;
+                depth += 1;
+            }
+            Op::PopOpacity | Op::PopTransform | Op::PopClip => {
                 if depth > 0 {
                     depth -= 1;
                     out.push_str("</g>");

@@ -235,7 +235,7 @@ fn system_items_route_to_the_shell() {
     let at = rig.center(rig.index(Kind::ControlCenter, ""));
     rig.click(at);
     let requests = rig.dock.take_requests();
-    assert_eq!(requests[0], DockRequest::ToggleLaunchpad);
+    assert!(matches!(requests[0], DockRequest::ToggleLaunchpad { .. }));
     assert!(matches!(
         requests[1],
         DockRequest::ToggleControlCenter { .. }

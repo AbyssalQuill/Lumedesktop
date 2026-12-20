@@ -9,7 +9,7 @@
 //! Sizes, colors and timings are the original's. Waits use host timers, so
 //! nothing ticks while the pointer rests on an icon.
 
-use lume_geometry::{Edge, Point, Rect, Size};
+use lume_geometry::{Edge, Point, Rect, Size, popup_origin, space_beside};
 use lume_motion::{Motion, ease_out_cubic};
 use lume_platform::{
     AppWindow, Button, Host, Layer, PointerEvent, SurfaceId, SurfaceSpec, TimerId, WindowId,
@@ -75,39 +75,6 @@ pub fn grid(count: usize, room: Size) -> Option<Grid> {
         columns,
         page: columns * rows,
     })
-}
-
-/// The part of `work` on the screen side of `anchor`, `gap` away from it
-/// (`dock_popup_bounds.h`).
-pub fn space_beside(work: Rect, anchor: Rect, edge: Edge, gap: f32) -> Rect {
-    let (mut l, mut t, mut r, mut b) = (work.x(), work.y(), work.right(), work.bottom());
-    match edge {
-        Edge::Top => t = (anchor.bottom() + gap).clamp(t, b),
-        Edge::Left => l = (anchor.right() + gap).clamp(l, r),
-        Edge::Right => r = (anchor.x() - gap).clamp(l, r),
-        Edge::Bottom => b = (anchor.y() - gap).clamp(t, b),
-    }
-    Rect::new(l, t, r - l, b - t)
-}
-
-/// Where a popup of `size` goes in `space`: against the dock, centered on
-/// `anchor` along it, kept inside.
-pub fn popup_origin(space: Rect, anchor: Rect, edge: Edge, size: Size) -> Point {
-    let c = anchor.center();
-    let x = match edge {
-        Edge::Left => space.x(),
-        Edge::Right => space.right() - size.width,
-        _ => c.x - size.width / 2.0,
-    };
-    let y = match edge {
-        Edge::Top => space.y(),
-        Edge::Bottom => space.bottom() - size.height,
-        _ => c.y - size.height / 2.0,
-    };
-    Point::new(
-        x.clamp(space.x(), (space.right() - size.width).max(space.x())),
-        y.clamp(space.y(), (space.bottom() - size.height).max(space.y())),
-    )
 }
 
 #[derive(Debug, Clone)]
@@ -477,6 +444,7 @@ impl Dock {
                     bounds,
                     input: true,
                     accepts_drops: false,
+                    keyboard: false,
                 })
                 .ok(),
         };

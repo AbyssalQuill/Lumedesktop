@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 lume-dock.workspace = true
 lume-icons.workspace = true
+lume-launchpad.workspace = true
+lume-shelf.workspace = true
 lume-platform.workspace = true
 lume-scene.workspace = true
 lume-geometry.workspace = true

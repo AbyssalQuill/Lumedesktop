@@ -21,7 +21,7 @@ cargo test --workspace                     # all behavior tests (headless)
 cargo clippy --workspace --all-targets     # pedantic, must stay clean
 cargo fmt --all
 cargo check --workspace --target x86_64-pc-windows-msvc --exclude lume-dock-preview
-cargo run -p lume-dock-preview -- docs/images   # render dock previews (SVG + PNG)
+cargo run -p lume-dock-preview -- docs/images   # render dock and launchpad previews (SVG + PNG)
 cargo run -p lume-shell --release               # on Windows: run lume.exe
 ```
 
@@ -34,6 +34,7 @@ cargo run -p lume-shell --release               # on Windows: run lume.exe
 | What is verified and what is not | `docs/VERIFICATION.md` |
 | What comes next | `docs/ROADMAP.md` |
 | Exact behavior of the original dock | `docs/reference/original-dock.md` |
+| Exact behavior of the original launchpad | `docs/reference/original-launchpad.md` |
 | Known upstream bugs and requests | `docs/reference/upstream-issues.md` |
 | A crate's purpose and entry points | that crate's `README.md` |
 

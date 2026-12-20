@@ -4,6 +4,7 @@
 //! * `gfx`, `svg`: Direct2D scene renderer and glyph rasterizing.
 //! * `clock`: frame pacing that sleeps while idle.
 //! * `worker`, `programs`, `shell`, `backdrop`: slow work off the UI thread.
+//! * `text_input`: keys, typed text, the IME and the clipboard.
 //! * `apps`, `menus`, `tray`, `drop`, `zorder`: the rest of `Host`.
 //!
 //! Event flow: window procedures never call the app. They queue messages;
@@ -24,6 +25,7 @@ mod programs;
 mod shell;
 mod surface;
 mod svg;
+mod text_input;
 mod tray;
 mod util;
 mod worker;
@@ -53,16 +55,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW,
     EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_NAMECHANGE, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GetAncestor, GetClassNameW,
-    GetForegroundWindow, GetMessageW, GetWindowRect, GetWindowThreadProcessId, HC_ACTION,
-    HTTRANSPARENT, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE, MSG, MSLLHOOKSTRUCT,
-    PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SetTimer,
-    TranslateMessage, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP,
-    WM_CAPTURECHANGED, WM_CLOSE, WM_DISPLAYCHANGE, WM_DRAWITEM, WM_ENDSESSION, WM_HOTKEY,
-    WM_INITMENUPOPUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MEASUREITEM,
-    WM_MENUCHAR, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_RBUTTONDOWN,
-    WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER, WM_XBUTTONDOWN, WNDCLASSEXW, WS_POPUP,
-    WindowFromPoint,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GWL_EXSTYLE, GetAncestor,
+    GetClassNameW, GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, HC_ACTION, HTTRANSPARENT, IDC_ARROW, KillTimer, LoadCursorW,
+    MA_ACTIVATE, MA_NOACTIVATE, MSG, MSLLHOOKSTRUCT, PostMessageW, PostQuitMessage,
+    RegisterClassExW, RegisterWindowMessageW, SetTimer, TranslateMessage, WINDOW_EX_STYLE,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CAPTURECHANGED, WM_CLOSE,
+    WM_DISPLAYCHANGE, WM_DRAWITEM, WM_ENDSESSION, WM_HOTKEY, WM_INITMENUPOPUP, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MEASUREITEM, WM_MENUCHAR, WM_MOUSEACTIVATE,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WM_TIMER, WM_XBUTTONDOWN, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_POPUP, WindowFromPoint,
 };
 use windows_core::w;
 
@@ -223,6 +225,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), PlatformError> {
     MEASURE.with(|m| *m.borrow_mut() = Some(std::ptr::from_mut(&mut host.gfx)));
     let hooks = install_hooks();
     workers.send(worker::Job::Programs);
+    workers.send(worker::Job::Desktop);
     workers.send(worker::Job::Shaders);
     workers.send(worker::Job::Backdrop { full: true });
 
@@ -283,6 +286,7 @@ fn handle(rt: &mut Runtime, m: Msg) {
         Msg::Backdrop => rt.host.request_backdrop(),
         Msg::Explorer => {
             rt.host.apps.invalidate();
+            rt.host.apps.workers.send(worker::Job::Desktop);
             rt.app.event(&mut rt.host, &Event::AppsChanged);
         }
         Msg::Monitors => {
@@ -350,6 +354,12 @@ fn worker_results(rt: &mut Runtime) {
                         rt.host.refresh_materials();
                     }
                     Err(e) => log(&format!("glass unavailable, drawing a flat stand-in: {e}")),
+                }
+            }
+            Done::Desktop(items) => {
+                if items != rt.host.apps.desktop {
+                    rt.host.apps.desktop = items;
+                    apps_changed = true;
                 }
             }
             Done::Recycled(ok) => rt.app.event(&mut rt.host, &Event::Recycled { ok }),
@@ -586,8 +596,18 @@ unsafe extern "system" fn input_proc(
     let (x, y) = signed(lparam);
     let state =
         |f: &dyn Fn(&mut (bool, bool))| POINTER.with(|p| f(p.borrow_mut().entry(key).or_default()));
+    if let Some(result) = text_input::handle(hwnd, surface, msg, wparam, lparam) {
+        return result;
+    }
     match msg {
-        WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        WM_MOUSEACTIVATE => {
+            // Keyboard surfaces activate on click; the rest never do.
+            let style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+            if style & WS_EX_NOACTIVATE.0 as isize != 0 {
+                return LRESULT(MA_NOACTIVATE as isize);
+            }
+            return LRESULT(MA_ACTIVATE as isize);
+        }
         WM_MOUSEMOVE => {
             state(&|s| {
                 if !s.0 {

@@ -228,6 +228,7 @@ dependencies = [
  "lume-motion",
  "lume-platform",
  "lume-scene",
+ "lume-shelf",
  "serde",
  "serde_json",
 ]
@@ -239,8 +240,10 @@ dependencies = [
  "lume-dock",
  "lume-geometry",
  "lume-icons",
+ "lume-launchpad",
  "lume-platform",
  "lume-scene",
+ "lume-shelf",
  "resvg",
 ]
 
@@ -251,6 +254,17 @@ version = "0.1.0"
 [[package]]
 name = "lume-icons"
 version = "0.1.0"
+
+[[package]]
+name = "lume-launchpad"
+version = "0.1.0"
+dependencies = [
+ "lume-geometry",
+ "lume-motion",
+ "lume-platform",
+ "lume-scene",
+ "lume-shelf",
+]
 
 [[package]]
 name = "lume-material"
@@ -299,14 +313,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "lume-shelf"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "lume-shell"
 version = "0.1.0"
 dependencies = [
  "lume-config",
  "lume-dock",
  "lume-geometry",
+ "lume-launchpad",
  "lume-platform",
  "lume-platform-windows",
+ "lume-scene",
 ]
 
 [[package]]
@@ -639,6 +664,15 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-properties"

@@ -22,7 +22,12 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
    capture (#3, #13, #20, #65, #80, #149).
 5c. Genie minimize without a global hook (#35, #44); edge summon as an
    option (#127, #137).
-6. Launchpad and collections popup.
+6. ✓ (compiles, not yet run) Launchpad (`lume-launchpad`): desktop items
+   and added files in a paged glass panel above the dock, droplet opening,
+   search with IME, paging, drag to arrange and into collections, file drops,
+   remove from launchpad; shared shelf in `lume-shelf`.
+6b. Collection view and the dock's collection popup, renaming, the add
+   button's file picker, dragging items out to the dock or the desktop.
 7. Control center and the notification-area integration (#41, #72, #135).
 8. Dynamic island (without remote messages; #45, #82, #87).
 9. Wallpaper (images, mpv video, lock-screen still; #31, #58, #61) and

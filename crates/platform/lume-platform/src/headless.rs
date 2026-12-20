@@ -11,8 +11,8 @@ use lume_motion::Motion;
 use lume_scene::{ImageId, Scene};
 
 use crate::{
-    Apps, DropEffect, Host, Hotkey, HotkeyId, Layer, Menu, Monitor, MonitorId, PlatformError,
-    Program, ShellCommand, SurfaceId, SurfaceSpec, TargetInfo, TimerId, WindowId,
+    Apps, DesktopItem, DropEffect, Host, Hotkey, HotkeyId, Layer, Menu, Monitor, MonitorId,
+    PlatformError, Program, ShellCommand, SurfaceId, SurfaceSpec, TargetInfo, TimerId, WindowId,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +42,8 @@ pub struct HeadlessApps {
     pub missing_icons: Vec<PathBuf>,
     /// Size reported for every window (`None`: no thumbnails).
     pub window_size: Option<Size>,
+    pub desktop: Vec<DesktopItem>,
+    pub desktop_refreshes: usize,
     icons: BTreeMap<PathBuf, ImageId>,
 }
 
@@ -53,6 +55,8 @@ impl Default for HeadlessApps {
             calls: Vec::new(),
             missing_icons: Vec::new(),
             window_size: Some(Size::new(1280.0, 800.0)),
+            desktop: Vec::new(),
+            desktop_refreshes: 0,
             icons: BTreeMap::new(),
         }
     }
@@ -97,6 +101,14 @@ impl Apps for HeadlessApps {
     fn window_size(&self, _window: WindowId) -> Option<Size> {
         self.window_size
     }
+
+    fn desktop_items(&self) -> Vec<DesktopItem> {
+        self.desktop.clone()
+    }
+
+    fn refresh_desktop(&mut self) {
+        self.desktop_refreshes += 1;
+    }
 }
 
 /// A context menu a feature asked to show.
@@ -126,6 +138,11 @@ pub struct HeadlessHost {
     pub timers: BTreeMap<TimerId, f64>,
     pub cursor: Option<Point>,
     pub watching_outside_clicks: bool,
+    /// The surface last given keyboard focus.
+    pub focused: Option<SurfaceId>,
+    /// Where the IME was last pointed (`None`: off).
+    pub text_input: Option<Rect>,
+    pub clipboard: Option<String>,
     pub quit: bool,
     frame_requested: bool,
     next_surface: u32,
@@ -163,6 +180,9 @@ impl HeadlessHost {
             timers: BTreeMap::new(),
             cursor: None,
             watching_outside_clicks: false,
+            focused: None,
+            text_input: None,
+            clipboard: None,
             quit: false,
             frame_requested: false,
             next_surface: 1,
@@ -287,6 +307,26 @@ impl Host for HeadlessHost {
 
     fn cursor(&self) -> Option<Point> {
         self.cursor
+    }
+
+    fn focus(&mut self, id: SurfaceId) {
+        self.focused = Some(id);
+    }
+
+    fn set_text_input(&mut self, _id: SurfaceId, caret: Option<Rect>) {
+        self.text_input = caret;
+    }
+
+    fn caret_blink(&self) -> Option<f64> {
+        Some(0.53)
+    }
+
+    fn clipboard_text(&self) -> Option<String> {
+        self.clipboard.clone()
+    }
+
+    fn set_clipboard_text(&mut self, text: &str) {
+        self.clipboard = Some(text.to_owned());
     }
 
     fn register_hotkey(&mut self, hotkey: Hotkey) -> Result<HotkeyId, PlatformError> {

@@ -6,11 +6,11 @@ What has been checked, and how. Updated with every milestone.
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | 63 tests pass (geometry, motion, config, scene, icons, material, dock, shell) |
+| `cargo test --workspace` | 87 tests pass (geometry, motion, config, shelf, scene, icons, material, dock, launchpad, shell) |
 | `cargo clippy --workspace --all-targets` (pedantic) | clean |
 | `cargo clippy --workspace --target x86_64-pc-windows-msvc` | clean, including the Windows backend and `lume.exe` |
 | `lume-material` outline constants | equal to the original C++ (`studio-shape.h`, built with g++) for four lens sizes and DPIs |
-| `lume-dock-preview` | renders the dock at rest and hovered, on dark and light backdrops, and the window gallery (`docs/images/`) |
+| `lume-dock-preview` | renders the dock at rest and hovered, on dark and light backdrops, the window gallery and the launchpad (`docs/images/`) |
 
 The dock's behavior tests drive it through the headless host: hover and
 magnification, idle after settling, clicks (launch, minimize, cycle),
@@ -18,6 +18,13 @@ drag-to-reorder and drag-off, file drops (open with, pin, recycle),
 context menus, the light/dark glyph switch, the window gallery (delay,
 crossing the gap, choosing a window), summoning over a fullscreen app, and
 in the shell one dock per monitor and the summon shortcut.
+
+The launchpad's tests cover opening above the dock from the droplet,
+launching on click, search with every term and Esc, Enter, paging by wheel,
+chevron and arrow keys, drag to arrange (saved) and into a collection, the
+item menu's remove, file drops, IME composition drawn inline with the IME
+following the caret, reduced motion, and a caret that blinks on a timer
+without drawing frames.
 
 ## Not verified yet
 
@@ -37,7 +44,10 @@ every Win32/COM signature, but not behavior. Untested on a real machine:
 - the outside-click mouse hook and wheel paging in the gallery;
 - the glass shaders compiling at run time and drawing through Direct3D 11
   into a DirectComposition surface under the content; the wallpaper texture
-  for each placement mode; acrylic on the real wallpaper.
+  for each placement mode; acrylic on the real wallpaper;
+- keyboard focus on the launchpad (`SetForegroundWindow` after a dock click
+  or the hotkey), keys and text, the IME (composition window hidden,
+  candidates under the caret), the clipboard, and the desktop folder scan.
 
 Known gaps, by design for now:
 

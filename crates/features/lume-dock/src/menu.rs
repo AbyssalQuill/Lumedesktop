@@ -208,7 +208,7 @@ impl Dock {
             }
             n += 1;
         };
-        self.prefs.collections.push(crate::prefs::Collection {
+        self.prefs.shelf.collections.push(lume_shelf::Collection {
             id: id.clone(),
             title: "新建收纳".into(),
             paths: Vec::new(),
@@ -219,10 +219,10 @@ impl Dock {
     /// Deletes a docked collection and pins its members back, in order, at
     /// the front of the pinned list.
     fn delete_collection(&mut self, id: &str) {
-        let Some(pos) = self.prefs.collections.iter().position(|c| c.id == id) else {
+        let Some(pos) = self.prefs.shelf.collections.iter().position(|c| c.id == id) else {
             return;
         };
-        let c = self.prefs.collections.remove(pos);
+        let c = self.prefs.shelf.collections.remove(pos);
         self.prefs.dock_collections.retain(|d| d != id);
         for (slot, path) in c.paths.iter().enumerate() {
             self.prefs.pin_at(path, slot);

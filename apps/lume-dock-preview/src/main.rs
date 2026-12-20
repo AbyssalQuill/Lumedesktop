@@ -1,4 +1,4 @@
-//! Renders dock frames to SVG and PNG without Windows, so layout, sizes and
+//! Renders dock and launchpad frames to SVG and PNG without Windows, so layout, sizes and
 //! the icon set can be reviewed on any machine:
 //!
 //! ```text
@@ -12,11 +12,13 @@ use std::path::{Path, PathBuf};
 
 use lume_dock::{Dock, DockConfig, Kind, Preferences};
 use lume_geometry::Point;
+use lume_launchpad::{Anchor, Launchpad, LaunchpadConfig};
 use lume_platform::headless::HeadlessHost;
 use lume_platform::{
-    App, AppWindow, Event, Modifiers, PointerEvent, Program, TargetInfo, WindowId,
+    App, AppWindow, DesktopItem, Event, Modifiers, PointerEvent, Program, TargetInfo, WindowId,
 };
 use lume_scene::Color;
+use lume_shelf::{Collection, Shelf};
 
 fn main() {
     let out = PathBuf::from(
@@ -52,7 +54,90 @@ fn main() {
         &scene,
         Color::rgb(0x2b, 0x3a, 0x4a),
     );
+    // The launchpad over the dark wallpaper, then searching.
+    let (mut pad, mut host) = launchpad();
+    write(
+        &out.join("launchpad"),
+        &surface_scene(&host, "launchpad"),
+        Color::rgb(0x2b, 0x3a, 0x4a),
+    );
+    let surface = host.surface("launchpad").expect("launchpad").0;
+    pad.event(
+        &mut host,
+        &Event::Text {
+            surface,
+            text: "o".into(),
+        },
+    );
+    write(
+        &out.join("launchpad-search"),
+        &surface_scene(&host, "launchpad"),
+        Color::rgb(0x2b, 0x3a, 0x4a),
+    );
     println!("wrote previews to {}", out.display());
+}
+
+fn surface_scene(host: &HeadlessHost, name: &str) -> lume_scene::Scene {
+    host.surface(name)
+        .and_then(|(_, s)| s.scene.clone())
+        .expect("scene")
+}
+
+/// An open launchpad with a dozen desktop items and one collection.
+fn launchpad() -> (Launchpad, HeadlessHost) {
+    let mut host = HeadlessHost::new();
+    let names = [
+        "Browser",
+        "Mail",
+        "Files",
+        "Music",
+        "Photos",
+        "Notes",
+        "Calendar",
+        "Terminal",
+        "Code",
+        "Steam",
+        "Maps",
+        "Weather",
+        "Calculator",
+        "Settings",
+    ];
+    host.apps.desktop = names
+        .iter()
+        .map(|n| DesktopItem {
+            path: format!(r"C:\Users\me\Desktop\{n}.lnk").into(),
+            folder: false,
+        })
+        .collect();
+    let shelf = Shelf {
+        collections: vec![Collection {
+            id: "games".into(),
+            title: "游戏".into(),
+            paths: vec![r"C:\Games\a.lnk".into(), r"C:\Games\b.lnk".into()],
+        }],
+        ..Shelf::default()
+    };
+    let mut pad = Launchpad::new(LaunchpadConfig::default(), shelf);
+    let anchor = Anchor {
+        work_area: host.monitors[0].work_area,
+        dock: Some(lume_geometry::Rect::new(700.0, 960.0, 520.0, 62.0)),
+        edge: lume_geometry::Edge::Bottom,
+    };
+    pad.open(&mut host, anchor);
+    let surface = host.surface("launchpad").expect("launchpad").0;
+    pad.event(
+        &mut host,
+        &Event::Focus {
+            surface,
+            focused: true,
+        },
+    );
+    let mut t = 0.0;
+    while host.take_frame_request() && t < 3.0 {
+        t += 1.0 / 60.0;
+        pad.event(&mut host, &Event::Frame { time: t });
+    }
+    (pad, host)
 }
 
 fn sample(luminance: f32) -> (Dock, HeadlessHost) {

@@ -5,8 +5,10 @@
 use std::path::PathBuf;
 
 use lume_config::Loaded;
-use lume_dock::{Dock, DockConfig, DockRequest, Preferences};
+use lume_dock::{Dock, DockConfig, DockRequest, PlateMaterial, Preferences};
+use lume_launchpad::{Anchor, Launchpad, LaunchpadConfig, LaunchpadRequest};
 use lume_platform::{App, Event, Host, HotkeyId, Monitor};
+use lume_scene::{Acrylic, Material};
 
 /// Where settings live: `%LOCALAPPDATA%\Lume`, the original's data root, so
 /// an existing install keeps its dock.
@@ -39,11 +41,26 @@ pub fn dock_monitors(prefs: &Preferences, monitors: &[Monitor]) -> Vec<String> {
     }
 }
 
+/// The launchpad follows the dock's material and its own size settings.
+fn launchpad_config(prefs: &Preferences) -> LaunchpadConfig {
+    LaunchpadConfig {
+        material: match prefs.material() {
+            PlateMaterial::LiquidGlass => Material::LiquidGlass,
+            PlateMaterial::Frosted => Material::Frosted,
+            PlateMaterial::Acrylic => Material::Acrylic(Acrylic::default()),
+            PlateMaterial::None => Material::None,
+        },
+        scale: prefs.launchpad_scale,
+        icon_scale: prefs.launchpad_icon_scale,
+    }
+}
+
 #[derive(Debug)]
 pub struct Shell {
     prefs: Preferences,
     /// One dock per monitor, all sharing `prefs`.
     docks: Vec<Dock>,
+    launchpad: Launchpad,
     summon: Option<HotkeyId>,
     prefs_path: PathBuf,
     lume_exe: PathBuf,
@@ -54,6 +71,10 @@ impl Shell {
         Self {
             prefs: Preferences::default(),
             docks: Vec::new(),
+            launchpad: Launchpad::new(
+                LaunchpadConfig::default(),
+                lume_dock::prefs::Shelf::default(),
+            ),
             summon: None,
             prefs_path: data_dir.join("dock-preferences.json"),
             lume_exe,
@@ -63,6 +84,35 @@ impl Shell {
     #[cfg(test)]
     pub fn docks(&self) -> &[Dock] {
         &self.docks
+    }
+
+    /// Saves the settings and hands them to every dock except `except`
+    /// and to the launchpad.
+    fn share_prefs(&mut self, host: &mut dyn Host, except: Option<usize>) {
+        if let Err(e) = lume_config::save(&self.prefs_path, &self.prefs) {
+            eprintln!("[lume] saving dock settings failed: {e}");
+        }
+        for (n, other) in self.docks.iter_mut().enumerate() {
+            if Some(n) != except {
+                other.set_prefs(host, self.prefs.clone());
+            }
+        }
+        self.launchpad.set_config(
+            host,
+            launchpad_config(&self.prefs),
+            self.prefs.shelf.clone(),
+        );
+    }
+
+    fn launchpad_requests(&mut self, host: &mut dyn Host) {
+        for request in self.launchpad.take_requests() {
+            match request {
+                LaunchpadRequest::ShelfChanged => {
+                    self.prefs.shelf = self.launchpad.shelf().clone();
+                    self.share_prefs(host, None);
+                }
+            }
+        }
     }
 
     /// Makes the set of docks match the monitors and settings: keeps docks
@@ -154,14 +204,7 @@ impl Shell {
                         continue;
                     };
                     self.prefs = dock.prefs().clone();
-                    if let Err(e) = lume_config::save(&self.prefs_path, &self.prefs) {
-                        eprintln!("[lume] saving dock settings failed: {e}");
-                    }
-                    for (n, other) in self.docks.iter_mut().enumerate() {
-                        if n != from {
-                            other.set_prefs(host, self.prefs.clone());
-                        }
-                    }
+                    self.share_prefs(host, Some(from));
                     self.register_summon(host);
                     if !self.prefs.enabled {
                         // "关闭 Dock": nothing else runs yet, so the shell ends.
@@ -172,9 +215,23 @@ impl Shell {
                     }
                     self.arrange(host);
                 }
-                DockRequest::HideOverlays => self.end_summon(host),
-                // Launchpad, collections, control center and the manager
-                // window are later roadmap steps.
+                DockRequest::ToggleLaunchpad { plate } => {
+                    let Some(monitor) = self.docks.get(from).and_then(Dock::monitor) else {
+                        continue;
+                    };
+                    let anchor = Anchor {
+                        work_area: monitor.work_area,
+                        dock: Some(plate),
+                        edge: self.prefs.edge(),
+                    };
+                    self.launchpad.toggle(host, anchor);
+                }
+                DockRequest::HideOverlays => {
+                    self.end_summon(host);
+                    self.launchpad.close(host);
+                }
+                // Collections, control center and the manager window are
+                // later roadmap steps.
                 other => eprintln!("[lume] not available yet: {other:?}"),
             }
         }
@@ -207,6 +264,7 @@ impl App for Shell {
             return;
         }
         self.prefs = prefs.normalized();
+        self.launchpad = Launchpad::new(launchpad_config(&self.prefs), self.prefs.shelf.clone());
         self.arrange(host);
         self.register_summon(host);
     }
@@ -233,6 +291,8 @@ impl App for Shell {
             }
             n += 1;
         }
+        self.launchpad.event(host, event);
+        self.launchpad_requests(host);
         if *event == Event::Exit && self.prefs.enabled {
             let _ = lume_config::save(&self.prefs_path, &self.prefs);
         }
@@ -355,5 +415,44 @@ mod tests {
         shell.event(&mut host, &Event::OutsideClick);
         assert!(shell.docks().iter().all(|d| !d.is_summoned()));
         assert!(!host.watching_outside_clicks);
+    }
+
+    #[test]
+    fn the_launchpad_opens_from_the_dock_and_its_arrangement_is_saved() {
+        let dir = temp("launchpad");
+        let mut host = HeadlessHost::new();
+        host.apps.desktop = ["a", "b"]
+            .iter()
+            .map(|n| lume_platform::DesktopItem {
+                path: format!("C:\\Desk\\{n}.lnk").into(),
+                folder: false,
+            })
+            .collect();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+        let plate = Rect::new(700.0, 960.0, 520.0, 62.0);
+        shell.handle(&mut host, 0, vec![DockRequest::ToggleLaunchpad { plate }]);
+        let (id, pad) = host.surface("launchpad").unwrap();
+        assert!(pad.visible);
+        assert!(pad.spec.bounds.bottom() < 960.0 + lume_launchpad::MARGIN);
+
+        // Files dropped on it are added and saved with the dock's settings.
+        shell.event(
+            &mut host,
+            &Event::Drop {
+                surface: id,
+                event: lume_platform::DropEvent::Drop {
+                    position: Point::new(400.0, 400.0),
+                    paths: vec!["D:\\zed.exe".into()],
+                    modifiers: lume_platform::Modifiers::default(),
+                },
+            },
+        );
+        let saved: Preferences = lume_config::load(&dir.join("dock-preferences.json")).value();
+        assert_eq!(saved.shelf.added, [PathBuf::from("D:\\zed.exe")]);
+        assert_eq!(shell.docks()[0].prefs().shelf.added.len(), 1);
+
+        shell.handle(&mut host, 0, vec![DockRequest::HideOverlays]);
+        assert!(!shell.launchpad.is_open());
     }
 }

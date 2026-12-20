@@ -18,6 +18,8 @@ lume-scene = { path = "crates/render/lume-scene" }
 lume-icons = { path = "crates/assets/lume-icons" }
 lume-material = { path = "crates/render/lume-material" }
 lume-config = { path = "crates/foundation/lume-config" }
+lume-shelf = { path = "crates/foundation/lume-shelf" }
+lume-launchpad = { path = "crates/features/lume-launchpad" }
 lume-dock = { path = "crates/features/lume-dock" }
 lume-platform-windows = { path = "crates/platform/lume-platform-windows" }
 serde = { version = "1", features = ["derive"] }

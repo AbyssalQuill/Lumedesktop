@@ -17,12 +17,13 @@ lumedesktop/
 ├─ apps/
 │  ├─ lume-shell/                 主进程 lume.exe：组装各组件，跑事件循环               ✓
 │  ├─ lume-genie-host/            最小化神灯动画宿主进程（原版也是独立进程，默认关）    ○
-│  └─ lume-dock-preview/          开发工具：把 Dock 画面导出成 SVG/PNG，和原版对比     ✓
+│  └─ lume-dock-preview/          开发工具：把 Dock 和启动台画面导出成 SVG/PNG         ✓
 └─ crates/
    ├─ foundation/                 地基层：纯逻辑，禁止 unsafe
    │  ├─ lume-geometry/           点、矩形、DPI 换算                                 ✓
    │  ├─ lume-motion/             弹簧（闭式解）、贝塞尔曲线、补间，参数照原版         ✓
-   │  └─ lume-config/             设置读写、原子保存、兼容原版设置文件                  ✓
+   │  ├─ lume-config/             设置读写、原子保存、兼容原版设置文件                  ✓
+   │  └─ lume-shelf/              Dock 和启动台共用的排列：添加、隐藏、顺序、收纳、搜索  ✓
    ├─ render/
    │  ├─ lume-scene/              绘制指令表（与平台无关），可导出 SVG                 ✓
    │  ├─ lume-material/           液态玻璃 / 磨砂着色器与常量、亚克力、壁纸摆放        ✓
@@ -33,7 +34,7 @@ lumedesktop/
    │  └─ lume-webview/            WebView2 页面宿主和 JS 桥                           ○
    └─ features/                   组件层：一个组件一个 crate，互相不直接依赖
       ├─ lume-dock/               Dock（核心、窗口预览、唤出、多屏、材质已完成）       ✱
-      ├─ lume-launchpad/          启动台                                             ○
+      ├─ lume-launchpad/          启动台（主界面、搜索、分页、拖动排序已完成）          ✱
       ├─ lume-island/             灵动岛：媒体、通知、提醒、工具                        ○
       ├─ lume-control-center/     控制中心                                           ○
       ├─ lume-tray/               自制托盘弹出层                                     ○
@@ -58,7 +59,7 @@ lumedesktop/
             │
  平台层   lume-platform（接口）◀── 实现 ── lume-platform-windows · lume-webview
             │                          （把 scene 真正画到屏幕上）
- 地基层   lume-geometry   lume-motion   lume-config
+ 地基层   lume-geometry   lume-motion   lume-config   lume-shelf
 ```
 
 规则：
@@ -95,6 +96,7 @@ lume-shell.exe        主进程，所有组件都在这里
 | `lume-material` | `platform/windows/material/` |
 | `lume-genie-host` | `platform/windows/minimize_animation/` |
 | `lume-config` | `core/settings/`、`platform/windows/local_settings_file_store.*` |
+| `lume-shelf` | `core/dock/dock_model.cpp`（启动台条目、排序、搜索） |
 
 ## 指引地图
 
@@ -102,12 +104,13 @@ lume-shell.exe        主进程，所有组件都在这里
 |---|---|
 | 了解规则和命令 | 根目录 `AGENTS.md` |
 | 查原版 Dock 的确切行为 | `docs/reference/original-dock.md` |
+| 查原版启动台的确切行为 | `docs/reference/original-launchpad.md` |
 | 查上游 issue 和对应模块 | `docs/reference/upstream-issues.md` |
 | 看和原版有意不同的地方 | `docs/DECISIONS.md` |
 | 看哪些已验证、哪些还没 | `docs/VERIFICATION.md` |
 | 看下一步做什么 | `docs/ROADMAP.md` |
 | 看某个 crate 管什么 | 该 crate 的 `README.md` |
-| 看 Dock 效果图 | `docs/images/` |
+| 看 Dock 和启动台效果图 | `docs/images/` |
 
 ## 已去掉的功能
 

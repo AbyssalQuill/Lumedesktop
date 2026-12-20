@@ -253,6 +253,10 @@ pub enum Op {
         offset: Vector,
     },
     PopTransform,
+    /// Clips everything until the matching `PopClip` to `rect` (a text
+    /// field scrolled past its box).
+    PushClip(Rect),
+    PopClip,
 }
 
 /// An ordered list of drawing instructions for one surface.

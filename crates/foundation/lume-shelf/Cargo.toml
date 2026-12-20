@@ -1,0 +1,18 @@
+[package]
+name = "lume-shelf"
+description = "The desktop arrangement the dock and the launchpad share: added and hidden items, saved order, collections, and search."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

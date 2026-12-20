@@ -67,6 +67,9 @@ pub struct SurfaceSpec {
     pub input: bool,
     /// Accepts files dragged from Explorer.
     pub accepts_drops: bool,
+    /// Can take keyboard focus ([`Host::focus`]). Other surfaces never
+    /// activate, so clicking them leaves the focused app focused.
+    pub keyboard: bool,
 }
 
 // ---- input ----------------------------------------------------------------
@@ -102,6 +105,29 @@ pub enum PointerEvent {
         dx: f32,
         dy: f32,
     },
+}
+
+/// A key, as far as features care. Text arrives separately as
+/// [`Event::Text`], already through the keyboard layout and the IME.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Key {
+    Escape,
+    Enter,
+    Tab,
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    /// A letter or digit key (upper case), for shortcuts such as Ctrl+A.
+    Char(char),
+    /// Any other key, as a Windows virtual-key code.
+    Other(u32),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -142,6 +168,32 @@ pub enum Event {
     Drop {
         surface: SurfaceId,
         event: DropEvent,
+    },
+    /// A key went down (or repeated) on the focused surface. Not sent while
+    /// an IME composition is open: the IME owns the keys then.
+    Key {
+        surface: SurfaceId,
+        key: Key,
+        modifiers: Modifiers,
+    },
+    /// Text typed on the focused surface (one character, or an IME result).
+    Text {
+        surface: SurfaceId,
+        text: String,
+    },
+    /// The IME's text still being composed; `caret` is a char index into
+    /// it. An empty `text` ends the composition (a [`Event::Text`] with the
+    /// result follows when it was committed).
+    Composition {
+        surface: SurfaceId,
+        text: String,
+        caret: usize,
+    },
+    /// The surface gained or lost keyboard focus (another program was
+    /// activated, or the user clicked elsewhere).
+    Focus {
+        surface: SurfaceId,
+        focused: bool,
     },
     /// A refresh of the display the requesting surface is on. Only delivered
     /// after [`Host::request_frame`]. `time` is in seconds.
@@ -244,6 +296,19 @@ pub trait Apps {
     /// The window's current outer size, in any unit (callers use the aspect
     /// ratio to fit a [`lume_scene::Op::Thumbnail`]). `None` if it is gone.
     fn window_size(&self, window: WindowId) -> Option<Size>;
+    /// The files and folders on the desktop (the user's and the public
+    /// one), hidden and system files left out, in no particular order.
+    /// Empty until the first scan ([`Event::AppsChanged`]).
+    fn desktop_items(&self) -> Vec<DesktopItem>;
+    /// Rescans the desktop in the background; [`Event::AppsChanged`]
+    /// follows if anything changed.
+    fn refresh_desktop(&mut self);
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DesktopItem {
+    pub path: PathBuf,
+    pub folder: bool,
 }
 
 // ---- menus, hotkeys, shell ------------------------------------------------
@@ -366,6 +431,19 @@ pub trait Host {
 
     /// The pointer position in virtual-desktop logical pixels.
     fn cursor(&self) -> Option<Point>;
+
+    /// Activates a [`SurfaceSpec::keyboard`] surface and gives it keyboard
+    /// focus. Windows allows this right after the user's own input (a
+    /// click on the dock, a hotkey), which is when features ask.
+    fn focus(&mut self, id: SurfaceId);
+    /// Turns the IME on for the focused surface, with its candidate list
+    /// next to `caret` (scene units), or off with `None`.
+    fn set_text_input(&mut self, id: SurfaceId, caret: Option<Rect>);
+    /// How long the text caret stays on or off; `None` when it should not
+    /// blink (the system setting).
+    fn caret_blink(&self) -> Option<f64>;
+    fn clipboard_text(&self) -> Option<String>;
+    fn set_clipboard_text(&mut self, text: &str);
 
     fn register_hotkey(&mut self, hotkey: Hotkey) -> Result<HotkeyId, PlatformError>;
     fn unregister_hotkey(&mut self, id: HotkeyId);
