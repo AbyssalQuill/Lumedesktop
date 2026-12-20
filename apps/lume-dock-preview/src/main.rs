@@ -107,6 +107,38 @@ fn main() {
         &surface_scene(&host, "launchpad"),
         Color::rgb(0x2b, 0x3a, 0x4a),
     );
+    // The dock's collection popup next to its item.
+    let mut host = HeadlessHost::new();
+    let mut popup = Launchpad::popup(
+        LaunchpadConfig::default(),
+        Shelf {
+            collections: vec![Collection {
+                id: "games".into(),
+                title: "游戏".into(),
+                paths: ["Steam", "Maps", "Music", "Photos", "Notes"]
+                    .iter()
+                    .map(|n| format!(r"C:\Games\{n}.lnk").into())
+                    .collect(),
+            }],
+            ..Shelf::default()
+        },
+    );
+    let anchor = Anchor {
+        work_area: host.monitors[0].work_area,
+        dock: Some(lume_geometry::Rect::new(900.0, 960.0, 56.0, 62.0)),
+        edge: lume_geometry::Edge::Bottom,
+    };
+    popup.toggle_collection(&mut host, anchor, "games");
+    let mut t = 0.0;
+    while host.take_frame_request() && t < 3.0 {
+        t += 1.0 / 60.0;
+        popup.event(&mut host, &Event::Frame { time: t });
+    }
+    write(
+        &out.join("collection-popup"),
+        &surface_scene(&host, "collection-popup"),
+        Color::rgb(0x2b, 0x3a, 0x4a),
+    );
     println!("wrote previews to {}", out.display());
 }
 

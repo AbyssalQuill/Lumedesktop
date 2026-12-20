@@ -66,7 +66,8 @@ impl Launchpad {
                 // keeps the dock's (`lume-material`).
                 optics: Optics::Widget,
             });
-            if glass {
+            // The popup has no frosted panels (L:1699).
+            if glass && !self.compact {
                 scene.push(Op::PushTransform { scale: s, offset });
                 self.glass_panels(scene);
                 scene.push(Op::PopTransform);
@@ -188,8 +189,15 @@ impl Launchpad {
         }
     }
 
-    /// The search row, the grid and the pager of the current view.
+    /// The search row, the grid and the pager of the current view; in the
+    /// popup, its title instead of the search.
     fn draw_content(&mut self, host: &mut dyn Host, scene: &mut Scene, glass: bool) {
+        if self.compact {
+            self.draw_popup_title(host, scene);
+            self.draw_items(host, scene);
+            self.draw_pager(scene);
+            return;
+        }
         self.draw_search(host, scene, glass);
         if self.in_view() {
             self.draw_back_and_title(scene);
@@ -334,6 +342,33 @@ impl Launchpad {
         scene.push(Op::PopClip);
     }
 
+    /// The popup's title at the top, 17 px, or the name being edited
+    /// (L:1452).
+    fn draw_popup_title(&mut self, host: &mut dyn Host, scene: &mut Scene) {
+        if let (Some(rect), Some(mut rename)) = (self.rename_rect(), self.rename.take()) {
+            scene.push(Op::RoundedRect {
+                rect: rect.outset(2.0),
+                radius: 6.0,
+                fill: white(0.16),
+            });
+            let placed = place(host, &rename.field, rect, 17.0, true, &mut rename.scroll);
+            self.draw_text(host, scene, &rename.field, &placed, rect, 17.0, None, true);
+            self.rename = Some(rename);
+            return;
+        }
+        let t = self.layout.title;
+        let title = self
+            .popup
+            .as_ref()
+            .map(|(_, t)| t.clone())
+            .unwrap_or_default();
+        scene.push(Op::Text {
+            rect: Rect::new(t.x() + 4.0, t.y(), t.width() - 8.0, t.height()),
+            text: title,
+            style: style(17.0, 0.95, Align::Center),
+        });
+    }
+
     /// The collection view's back chevron and its title (L:1444-1455).
     fn draw_back_and_title(&self, scene: &mut Scene) {
         let l = &self.collection_layout;
@@ -391,7 +426,7 @@ impl Launchpad {
         if items.is_empty() {
             let message = if !self.field.text().is_empty() {
                 "没有找到匹配的项目"
-            } else if self.in_view() {
+            } else if self.collection_id().is_some() {
                 "这个收纳还是空的"
             } else {
                 "桌面上没有项目"

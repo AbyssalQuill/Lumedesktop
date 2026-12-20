@@ -81,8 +81,9 @@ pub enum LaunchpadRequest {
     /// [`Launchpad::shelf`] changed (arranged, added, removed, collections
     /// edited): save it.
     ShelfChanged,
-    /// Pin to the dock, at its end ("固定到 Dock").
-    Pin(PathBuf),
+    /// Pin to the dock: at its end ("固定到 Dock"), or first when it
+    /// leaves the dock's collection popup (`dock_model.cpp:900`).
+    Pin { path: PathBuf, first: bool },
     /// Unpin from the dock ("移除图标").
     Unpin(PathBuf),
     /// Show or hide a collection on the dock.
@@ -224,6 +225,11 @@ pub struct Launchpad {
     pub(crate) requests: Vec<LaunchpadRequest>,
     /// Keeps new collection ids unique within a millisecond.
     pub(crate) created: u32,
+    /// The dock's collection popup rather than the launchpad (the
+    /// original's `Presentation::CollectionPopup`).
+    pub(crate) compact: bool,
+    /// The collection the popup shows, and its title.
+    pub(crate) popup: Option<(String, String)>,
 }
 
 /// A desktop item's name: the shell's display name, without `.lnk`/`.url`
@@ -287,7 +293,49 @@ impl Launchpad {
             motion_pref: Motion::Full,
             requests: Vec::new(),
             created: 0,
+            compact: false,
+            popup: None,
         }
+    }
+
+    /// The dock's collection popup: one collection in a small panel next
+    /// to its dock item, closing when the focus goes elsewhere.
+    pub fn popup(config: LaunchpadConfig, shelf: Shelf) -> Self {
+        let mut pad = Self::new(config, shelf);
+        pad.compact = true;
+        pad.layout = Layout::popup(layout::POPUP);
+        pad.collection_layout = pad.layout;
+        pad
+    }
+
+    /// Opens the popup on collection `id`, or closes it when it already
+    /// shows that one; switches when it shows another.
+    pub fn toggle_collection(&mut self, host: &mut dyn Host, anchor: Anchor, id: &str) {
+        let same = self.popup.as_ref().is_some_and(|(p, _)| p == id);
+        if self.is_open() && same {
+            self.close(host);
+            return;
+        }
+        self.popup = Some((id.to_owned(), String::new()));
+        if self.is_open() {
+            self.page = 0;
+            self.rename = None;
+            self.refresh(host);
+            self.redraw(host);
+        } else {
+            self.open(host, anchor);
+        }
+    }
+
+    /// The collection shown: the popup's, or the open view's.
+    pub(crate) fn collection_id(&self) -> Option<String> {
+        if let Some((id, _)) = &self.popup {
+            return Some(id.clone());
+        }
+        self.view
+            .as_ref()
+            .filter(|v| !v.closing)
+            .map(|v| v.id.clone())
     }
 
     pub fn shelf(&self) -> &Shelf {
@@ -304,7 +352,7 @@ impl Launchpad {
 
     /// New settings, or a shelf changed elsewhere (the dock's collections).
     pub fn set_config(&mut self, host: &mut dyn Host, config: LaunchpadConfig, shelf: Shelf) {
-        if config.icon_scale != self.config.icon_scale {
+        if config.icon_scale != self.config.icon_scale && !self.compact {
             self.layout = Layout::new(self.layout.size, config.icon_scale);
             self.collection_layout = Layout::collection(self.layout.size, config.icon_scale);
         }
@@ -330,12 +378,19 @@ impl Launchpad {
         if self.phase == Phase::Open {
             return true;
         }
-        let Some(bounds) = layout::placement(
-            anchor.work_area,
-            anchor.dock,
-            anchor.edge,
-            self.config.scale,
-        ) else {
+        let bounds = if self.compact {
+            anchor
+                .dock
+                .and_then(|item| layout::popup_placement(anchor.work_area, item, anchor.edge))
+        } else {
+            layout::placement(
+                anchor.work_area,
+                anchor.dock,
+                anchor.edge,
+                self.config.scale,
+            )
+        };
+        let Some(bounds) = bounds else {
             return false;
         };
         self.motion_pref = host.motion();
@@ -345,15 +400,24 @@ impl Launchpad {
             .find(|m| m.bounds.contains(bounds.center()))
             .map_or(1.0, |m| m.scale.0);
         self.bounds = bounds;
-        self.layout = Layout::new(bounds.size, self.config.icon_scale);
-        self.collection_layout = Layout::collection(bounds.size, self.config.icon_scale);
+        if self.compact {
+            self.layout = Layout::popup(bounds.size);
+            self.collection_layout = self.layout;
+        } else {
+            self.layout = Layout::new(bounds.size, self.config.icon_scale);
+            self.collection_layout = Layout::collection(bounds.size, self.config.icon_scale);
+        }
         let canvas = bounds.outset(MARGIN);
         let surface = if let Some(id) = self.surface {
             host.set_bounds(id, canvas);
             id
         } else {
             let Ok(id) = host.create_surface(SurfaceSpec {
-                name: "launchpad",
+                name: if self.compact {
+                    "collection-popup"
+                } else {
+                    "launchpad"
+                },
                 layer: Layer::Overlay,
                 bounds: canvas,
                 input: true,
@@ -502,6 +566,18 @@ impl Launchpad {
             names.insert(path_key(path), display_name(host, path));
         }
         let name = |p: &Path| names.get(&path_key(p)).cloned().unwrap_or_default();
+        if let Some((id, _)) = self.popup.clone() {
+            if let Some(title) = self.shelf.collection(&id).map(|c| c.title.clone()) {
+                self.entries = self.shelf.collection_entries(&id, name);
+                self.popup = Some((id, title));
+            } else {
+                // Deleted, or no longer on the dock: nothing to show.
+                self.entries.clear();
+                self.close(host);
+            }
+            self.filter();
+            return;
+        }
         let open = self
             .view
             .as_ref()
@@ -556,7 +632,7 @@ impl Launchpad {
         };
         let moving = order.remove(d.index);
         order.insert(d.drop.min(order.len()), moving);
-        if !self.in_view() && !self.is_tile(d.index) {
+        if !self.in_view() && !self.compact && !self.is_tile(d.index) {
             let mut ordinary = order.iter().copied().filter(|&i| !self.is_tile(i));
             order = (0..n)
                 .map(|slot| {

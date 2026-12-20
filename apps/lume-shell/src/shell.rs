@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use lume_config::Loaded;
 use lume_dock::{Dock, DockConfig, DockRequest, PlateMaterial, Preferences};
+use lume_geometry::Rect;
 use lume_launchpad::{Anchor, Launchpad, LaunchpadConfig, LaunchpadRequest};
 use lume_platform::{App, Event, Host, HotkeyId, Monitor};
 use lume_scene::{Acrylic, Material};
@@ -63,6 +64,8 @@ pub struct Shell {
     /// One dock per monitor, all sharing `prefs`.
     docks: Vec<Dock>,
     launchpad: Launchpad,
+    /// The dock's collection popup (the same feature, compact).
+    collections: Launchpad,
     summon: Option<HotkeyId>,
     prefs_path: PathBuf,
     lume_exe: PathBuf,
@@ -74,6 +77,10 @@ impl Shell {
             prefs: Preferences::default(),
             docks: Vec::new(),
             launchpad: Launchpad::new(
+                LaunchpadConfig::default(),
+                lume_dock::prefs::Shelf::default(),
+            ),
+            collections: Launchpad::popup(
                 LaunchpadConfig::default(),
                 lume_dock::prefs::Shelf::default(),
             ),
@@ -108,27 +115,42 @@ impl Shell {
                 other.set_prefs(host, self.prefs.clone());
             }
         }
-        self.launchpad.set_config(
-            host,
-            launchpad_config(&self.prefs),
-            self.prefs.shelf.clone(),
-        );
+        let config = launchpad_config(&self.prefs);
+        self.launchpad
+            .set_config(host, config.clone(), self.prefs.shelf.clone());
+        self.collections
+            .set_config(host, config, self.prefs.shelf.clone());
+    }
+
+    /// An anchor for a launchpad or popup opened from dock `from`.
+    fn anchor(&self, from: usize, dock: Rect) -> Option<Anchor> {
+        let monitor = self.docks.get(from)?.monitor()?;
+        Some(Anchor {
+            work_area: monitor.work_area,
+            dock: Some(dock),
+            edge: self.prefs.edge(),
+        })
     }
 
     /// Applies what the launchpad asked for to the shared settings, then
     /// saves and shares them once.
-    fn launchpad_requests(&mut self, host: &mut dyn Host) {
-        let requests = self.launchpad.take_requests();
+    fn launchpad_requests(&mut self, host: &mut dyn Host, popup: bool) {
+        let from = if popup {
+            &mut self.collections
+        } else {
+            &mut self.launchpad
+        };
+        let requests = from.take_requests();
         if requests.is_empty() {
             return;
         }
-        self.prefs.shelf = self.launchpad.shelf().clone();
+        self.prefs.shelf = from.shelf().clone();
         for request in requests {
             match request {
                 LaunchpadRequest::ShelfChanged => {}
-                LaunchpadRequest::Pin(path) => {
-                    let end = self.prefs.pinned.len();
-                    self.prefs.pin_at(&path, end);
+                LaunchpadRequest::Pin { path, first } => {
+                    let slot = if first { 0 } else { self.prefs.pinned.len() };
+                    self.prefs.pin_at(&path, slot);
                 }
                 LaunchpadRequest::Unpin(path) => {
                     self.prefs.unpin(&path);
@@ -264,22 +286,30 @@ impl Shell {
                     self.arrange(host);
                 }
                 DockRequest::ToggleLaunchpad { plate } => {
-                    let Some(monitor) = self.docks.get(from).and_then(Dock::monitor) else {
-                        continue;
-                    };
-                    let anchor = Anchor {
-                        work_area: monitor.work_area,
-                        dock: Some(plate),
-                        edge: self.prefs.edge(),
-                    };
-                    self.launchpad.toggle(host, anchor);
+                    if let Some(anchor) = self.anchor(from, plate) {
+                        self.collections.close(host);
+                        self.launchpad.toggle(host, anchor);
+                    }
+                }
+                DockRequest::ToggleCollection { id, anchor } => {
+                    if let Some(at) = self.anchor(from, anchor) {
+                        self.launchpad.close(host);
+                        self.collections.toggle_collection(host, at, &id);
+                    }
+                }
+                DockRequest::RenameCollection { id, anchor } => {
+                    if let Some(at) = self.anchor(from, anchor) {
+                        self.launchpad.close(host);
+                        self.collections.rename_in_popup(host, at, &id);
+                    }
                 }
                 DockRequest::HideOverlays => {
                     self.end_summon(host);
                     self.launchpad.close(host);
+                    self.collections.close(host);
                 }
-                // Collections, control center and the manager window are
-                // later roadmap steps.
+                // The control center and the manager window are later
+                // roadmap steps.
                 other => eprintln!("[lume] not available yet: {other:?}"),
             }
         }
@@ -313,6 +343,8 @@ impl App for Shell {
         }
         self.prefs = prefs.normalized();
         self.launchpad = Launchpad::new(launchpad_config(&self.prefs), self.prefs.shelf.clone());
+        self.collections =
+            Launchpad::popup(launchpad_config(&self.prefs), self.prefs.shelf.clone());
         self.arrange(host);
         self.register_summon(host);
     }
@@ -340,7 +372,9 @@ impl App for Shell {
             n += 1;
         }
         self.launchpad.event(host, event);
-        self.launchpad_requests(host);
+        self.launchpad_requests(host, false);
+        self.collections.event(host, event);
+        self.launchpad_requests(host, true);
         if *event == Event::Exit && self.prefs.enabled {
             let _ = lume_config::save(&self.prefs_path, &self.prefs);
         }
@@ -350,7 +384,7 @@ impl App for Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lume_geometry::{Point, Rect, Scale};
+    use lume_geometry::{Point, Scale};
     use lume_platform::headless::HeadlessHost;
     use lume_platform::{Layer, MonitorId};
 
@@ -522,7 +556,24 @@ mod tests {
         );
         assert_eq!(shell.docks()[0].prefs().pinned.len(), 1);
 
+        // A docked collection opens in its popup, and the launchpad yields.
+        let mut prefs = shell.prefs.clone();
+        prefs.shelf.create_collection("g", "游戏");
+        prefs.dock_collections.push("g".into());
+        shell.prefs = prefs;
+        shell.share_prefs(&mut host, None);
+        let anchor = Rect::new(900.0, 960.0, 56.0, 62.0);
+        shell.handle(
+            &mut host,
+            0,
+            vec![DockRequest::ToggleCollection {
+                id: "g".into(),
+                anchor,
+            }],
+        );
+        assert!(shell.collections.is_open() && !shell.launchpad.is_open());
+
         shell.handle(&mut host, 0, vec![DockRequest::HideOverlays]);
-        assert!(!shell.launchpad.is_open());
+        assert!(!shell.launchpad.is_open() && !shell.collections.is_open());
     }
 }

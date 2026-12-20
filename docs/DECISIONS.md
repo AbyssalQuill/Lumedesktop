@@ -236,3 +236,11 @@ a second menu for files or folders. The rewrite shows files and folders as
 a submenu of the first, so one menu does it. The dialog titles and what it
 adds are unchanged.
 
+**D40. The dock's collection popup is the launchpad, compact.** As in the
+original (`Presentation::CollectionPopup`), the popup is the same feature in
+a small panel (390 × 400) next to its dock item: one collection, its title
+on top, 3 × 3 pages, no search. Taking an item out of it, or pinning it,
+puts it first on the dock (`dock_model.cpp:900`). Dragging an item from the
+popup onto the dock needs a drag shared between two features and comes
+with ROADMAP 6d.
+

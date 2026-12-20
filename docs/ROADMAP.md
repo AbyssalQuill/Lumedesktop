@@ -31,8 +31,9 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
    dragging out; item menus (pin, show in Explorer, remove, take out);
    collection menus (on the dock, rename at the label, delete); the add
    button's file and folder picker and new collections.
-6c. The dock's collection popup, and dragging launchpad items out to the
-   dock or the desktop.
+6c. ✓ (compiles, not yet run) The dock's collection popup: the same
+   feature, compact (D40), with rename from the dock's menu.
+6d. Dragging launchpad and popup items out to the dock or the desktop.
 7. Control center and the notification-area integration (#41, #72, #135).
 8. Dynamic island (without remote messages; #45, #82, #87).
 9. Wallpaper (images, mpv video, lock-screen still; #31, #58, #61) and

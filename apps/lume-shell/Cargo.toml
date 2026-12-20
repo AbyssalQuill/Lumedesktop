@@ -14,12 +14,10 @@ path = "src/main.rs"
 [dependencies]
 lume-config.workspace = true
 lume-dock.workspace = true
+lume-geometry.workspace = true
 lume-launchpad.workspace = true
 lume-scene.workspace = true
 lume-platform.workspace = true
-
-[dev-dependencies]
-lume-geometry.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 lume-platform-windows.workspace = true

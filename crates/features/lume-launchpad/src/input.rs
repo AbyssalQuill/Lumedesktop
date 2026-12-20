@@ -132,7 +132,8 @@ impl Launchpad {
         let l = self.current();
         let pages = self.pages();
         let in_view = self.in_view();
-        if !in_view && l.add.contains(p) {
+        let compact = self.compact;
+        if !in_view && !compact && l.add.contains(p) {
             Hit::Add
         } else if in_view && l.back.contains(p) {
             Hit::Back
@@ -140,7 +141,7 @@ impl Launchpad {
             Hit::Previous
         } else if pages > 1 && self.page + 1 < pages && l.next.contains(p) {
             Hit::Next
-        } else if l.search.contains(p) {
+        } else if !compact && l.search.contains(p) {
             Hit::Field
         } else if let Some((slot, _)) = self
             .page_items()
@@ -246,13 +247,24 @@ impl Launchpad {
                 if self.drag.is_some() {
                     return;
                 }
-                if let Hit::Item(slot) = self.hit(p) {
-                    if let Some(index) = self.slot_index(slot) {
-                        match self.entry(index).kind.clone() {
-                            EntryKind::Item(path) => self.item_menu(host, index, &path, p),
-                            EntryKind::Collection { id, .. } => self.tile_menu(host, &id, p),
+                match self.hit(p) {
+                    Hit::Item(slot) => {
+                        if let Some(index) = self.slot_index(slot) {
+                            match self.entry(index).kind.clone() {
+                                EntryKind::Item(path) => self.item_menu(host, index, &path, p),
+                                EntryKind::Collection { id, .. } => {
+                                    self.tile_menu(host, &id, p, true);
+                                }
+                            }
                         }
                     }
+                    // The popup's background: its collection (L:2551).
+                    Hit::Panel if self.compact => {
+                        if let Some(id) = self.collection_id() {
+                            self.tile_menu(host, &id, p, false);
+                        }
+                    }
+                    _ => {}
                 }
             }
             PointerEvent::Scroll { dy, .. } => {
@@ -280,10 +292,11 @@ impl Launchpad {
 
     /// Places the caret of the field being edited at `x`.
     fn select_to(&mut self, host: &mut dyn Host, x: f32, extend: bool) {
+        let size = self.rename_size();
         let at = if let Some(rect) = self.rename_rect() {
             let Some(r) = &mut self.rename else { return };
-            let placed = place(host, &r.field, rect, LABEL_SIZE, true, &mut r.scroll);
-            index_at(host, &r.field, placed.x0, x, LABEL_SIZE)
+            let placed = place(host, &r.field, rect, size, true, &mut r.scroll);
+            index_at(host, &r.field, placed.x0, x, size)
         } else {
             let rect = self.current().text;
             let placed = place(host, &self.field, rect, FIELD_TEXT, false, &mut self.scroll);
@@ -320,6 +333,7 @@ impl Launchpad {
             return;
         }
         match key {
+            Key::Escape if quiet && self.compact => self.close(host),
             Key::Escape if quiet => {
                 // Clears a search first, then leaves the collection, then
                 // closes (D33).
@@ -341,6 +355,8 @@ impl Launchpad {
             Key::Left | Key::Right if self.field.is_empty() && quiet => {
                 self.turn(host, if key == Key::Left { -1 } else { 1 });
             }
+            // The popup has no search field.
+            _ if self.compact => {}
             _ => {
                 let outcome = self.field.key(key, m, &mut HostClipboard(host));
                 if outcome.changed {
@@ -358,7 +374,7 @@ impl Launchpad {
             self.editing().insert(text);
             self.caret(host, true);
             self.redraw(host);
-        } else if self.field.insert(text) {
+        } else if !self.compact && self.field.insert(text) {
             self.edited(host);
         }
     }
@@ -396,9 +412,13 @@ impl Launchpad {
     /// The caret of the field being edited, panel DIPs.
     pub(crate) fn caret_rect(&mut self, host: &dyn Host) -> Option<Rect> {
         if let Some(rect) = self.rename_rect() {
+            let size = self.rename_size();
             let r = self.rename.as_mut()?;
-            let placed = place(host, &r.field, rect, LABEL_SIZE, true, &mut r.scroll);
+            let placed = place(host, &r.field, rect, size, true, &mut r.scroll);
             return Some(Rect::new(placed.caret_x, rect.y(), 1.0, rect.height()));
+        }
+        if self.compact {
+            return None;
         }
         let rect = self.current().text;
         let placed = place(host, &self.field, rect, FIELD_TEXT, false, &mut self.scroll);
@@ -462,7 +482,9 @@ impl Launchpad {
     /// An item's menu (`LumeWidgetMenu::ShowDockItem` for the launchpad).
     fn item_menu(&mut self, host: &mut dyn Host, index: usize, path: &Path, at: Point) {
         let k = path_key(path);
-        let pinned = self.config.pinned.iter().any(|p| path_key(p) == k);
+        // In the popup the item is not on the dock: it is in the dock's
+        // collection, so it offers to go onto the dock.
+        let pinned = !self.compact && self.config.pinned.iter().any(|p| path_key(p) == k);
         let mut items = vec![
             action(
                 if pinned { UNPIN } else { PIN },
@@ -475,7 +497,7 @@ impl Launchpad {
             action(REVEAL, "打开所在位置"),
             MenuItem::Separator,
         ];
-        items.push(if self.in_view() {
+        items.push(if self.collection_id().is_some() {
             action(TAKE_OUT, "移出收纳")
         } else {
             action(REMOVE, "从启动台移除")
@@ -484,18 +506,21 @@ impl Launchpad {
     }
 
     /// A collection tile's menu (`ShowLaunchpadCollection`).
-    fn tile_menu(&mut self, host: &mut dyn Host, id: &str, at: Point) {
+    fn tile_menu(&mut self, host: &mut dyn Host, id: &str, at: Point, dock_actions: bool) {
         let docked = self.config.docked.iter().any(|d| d == id);
-        let items = vec![
-            if docked {
-                action(DOCK_OFF, "从 Dock 移除")
-            } else {
-                action(DOCK_ON, "添加到 Dock")
-            },
+        let mut items = vec![
             action(RENAME, "重命名"),
             MenuItem::Separator,
             action(DELETE, "删除收纳"),
         ];
+        if dock_actions {
+            let dock = if docked {
+                action(DOCK_OFF, "从 Dock 移除")
+            } else {
+                action(DOCK_ON, "添加到 Dock")
+            };
+            items.insert(0, dock);
+        }
         self.show_menu(host, Modal::Collection(id.to_owned()), at, items);
     }
 
@@ -552,8 +577,20 @@ impl Launchpad {
         let Some(path) = self.entry(index).path().map(Path::to_owned) else {
             return;
         };
+        if self.compact && matches!(choice, PIN | TAKE_OUT) {
+            // Out of the dock's collection, onto the dock first.
+            let id = self.collection_id().unwrap_or_default();
+            if self.shelf.take_out(&id, &path) {
+                self.requests
+                    .push(LaunchpadRequest::Pin { path, first: true });
+                self.shelf_changed(host, true);
+            }
+            return;
+        }
         match choice {
-            PIN => self.requests.push(LaunchpadRequest::Pin(path)),
+            PIN => self
+                .requests
+                .push(LaunchpadRequest::Pin { path, first: false }),
             UNPIN => self.requests.push(LaunchpadRequest::Unpin(path)),
             REVEAL => {
                 host.apps().reveal(&path);
@@ -570,7 +607,7 @@ impl Launchpad {
                 self.shelf_changed(host, changed);
             }
             TAKE_OUT => {
-                let id = self.view.as_ref().map(|v| v.id.clone()).unwrap_or_default();
+                let id = self.collection_id().unwrap_or_default();
                 let changed = self.shelf.take_out(&id, &path);
                 self.shelf_changed(host, changed);
             }
@@ -642,11 +679,8 @@ impl Launchpad {
             DropEvent::Over { .. } => host.set_drop_effect(id, DropEffect::Link),
             DropEvent::Drop { paths, .. } => {
                 // Into the open collection, else onto the launchpad.
-                let changed = match self.view.as_ref().filter(|v| !v.closing) {
-                    Some(v) => {
-                        let id = v.id.clone();
-                        self.shelf.collect(&id, paths)
-                    }
+                let changed = match self.collection_id() {
+                    Some(id) => self.shelf.collect(&id, paths),
                     None => self.shelf.add(paths),
                 };
                 self.shelf_changed(host, changed);
@@ -656,6 +690,18 @@ impl Launchpad {
     }
 
     // ---- renaming -----------------------------------------------------------
+
+    /// Opens the popup on collection `id` with its name ready to edit (the
+    /// dock's "重命名", `dock_session.cpp:472`).
+    pub fn rename_in_popup(&mut self, host: &mut dyn Host, anchor: crate::Anchor, id: &str) {
+        let showing = self.is_open() && self.popup.as_ref().is_some_and(|(p, _)| p == id);
+        if !showing {
+            self.toggle_collection(host, anchor, id);
+        }
+        if self.is_open() {
+            self.begin_rename(host, id);
+        }
+    }
 
     /// Starts renaming collection `id` at its tile's label (L:986).
     fn begin_rename(&mut self, host: &mut dyn Host, id: &str) {
@@ -691,9 +737,24 @@ impl Launchpad {
         self.redraw(host);
     }
 
-    /// Where the name being edited sits: the tile's label.
+    /// The renamed name's text size: the label's, or the popup title's.
+    pub(crate) fn rename_size(&self) -> f32 {
+        if self.compact { 17.0 } else { LABEL_SIZE }
+    }
+
+    /// Where the name being edited sits: the tile's label, or the popup's
+    /// title.
     pub(crate) fn rename_rect(&self) -> Option<Rect> {
         let id = &self.rename.as_ref()?.id;
+        if self.compact {
+            let t = self.layout.title;
+            return Some(Rect::new(
+                t.x() + 4.0,
+                t.y() + 2.0,
+                t.width() - 8.0,
+                t.height() - 4.0,
+            ));
+        }
         let (slot, index) = self.page_items().into_iter().find(
             |&(_, i)| matches!(&self.entry(i).kind, EntryKind::Collection { id: c, .. } if c == id),
         )?;
@@ -791,12 +852,11 @@ impl Launchpad {
         }
         if commit {
             let path = self.entry(d.index).path().map(Path::to_owned);
-            let view = self
-                .view
-                .as_ref()
-                .filter(|v| !v.closing)
-                .map(|v| v.id.clone());
+            let view = self.collection_id();
             let changed = match (view, d.into.as_ref()) {
+                // Out of the popup's grid: dragging to the dock is a later
+                // step (ROADMAP 6c), so the item stays.
+                (Some(_), _) if self.compact && !self.current().grid.contains(d.at) => false,
                 // Let go outside the collection's grid: out of it (L:2466).
                 (Some(id), _) if !self.current().grid.contains(d.at) => {
                     let out = path.is_some_and(|p| self.shelf.take_out(&id, &p));

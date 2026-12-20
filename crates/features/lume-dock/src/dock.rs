@@ -50,8 +50,10 @@ pub enum DockRequest {
         id: String,
         anchor: Rect,
     },
+    /// Rename a docked collection: in its popup, opened at `anchor`.
     RenameCollection {
         id: String,
+        anchor: Rect,
     },
     ToggleControlCenter {
         anchor: Rect,
@@ -867,7 +869,7 @@ impl Dock {
 
     /// The anchor rect for popups opened from item `i`: its icon across the
     /// full plate thickness, in screen coordinates.
-    fn anchor_of(&self, i: usize) -> Rect {
+    pub(crate) fn anchor_of(&self, i: usize) -> Rect {
         let r = self.icon_rect(i);
         self.frame.to_screen(
             self.frame

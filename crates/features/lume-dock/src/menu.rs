@@ -177,9 +177,10 @@ impl Dock {
                 changed = false;
             }
             (DISABLE, ..) => self.prefs.enabled = false,
-            (RENAME_COLLECTION, _, Some(item)) => {
+            (RENAME_COLLECTION, Some(i), Some(item)) => {
                 self.requests.push(DockRequest::RenameCollection {
                     id: item.path.to_string_lossy().into_owned(),
+                    anchor: self.anchor_of(i),
                 });
                 changed = false;
             }

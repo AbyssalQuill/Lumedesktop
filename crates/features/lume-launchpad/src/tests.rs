@@ -642,3 +642,109 @@ fn collection_tiles_keep_their_slots_while_an_item_is_dragged() {
     rig.pointer(Point::new(to.x, to.y + 60.0), PointerEvent::Move);
     assert_eq!(rig.names()[0], "游戏", "the tile stays put");
 }
+
+#[test]
+fn the_dock_popup_shows_one_collection_by_its_item() {
+    let mut host = HeadlessHost::new();
+    let mut pad = Launchpad::popup(LaunchpadConfig::default(), games(&["a", "b"]));
+    let item = Rect::new(900.0, 960.0, 56.0, 62.0);
+    let anchor = Anchor {
+        dock: Some(item),
+        ..ANCHOR
+    };
+    pad.toggle_collection(&mut host, anchor, "g");
+    let (surface, s) = host.surface("collection-popup").unwrap();
+    assert_eq!(
+        s.spec.bounds,
+        Rect::new(733.0, 544.0, 390.0, 400.0).outset(MARGIN)
+    );
+    pad.event(
+        &mut host,
+        &Event::Focus {
+            surface,
+            focused: true,
+        },
+    );
+    let mut t = 0.0;
+    while host.take_frame_request() {
+        t += 1.0 / 60.0;
+        pad.event(&mut host, &Event::Frame { time: t });
+    }
+    let names: Vec<String> = pad
+        .page_items()
+        .into_iter()
+        .map(|(_, i)| pad.entry(i).name.clone())
+        .collect();
+    assert_eq!(names, ["a", "b"]);
+    assert_eq!(host.text_input, None, "no search, so no IME");
+    // Typing does nothing; the item menu puts an item back on the dock.
+    pad.event(
+        &mut host,
+        &Event::Text {
+            surface,
+            text: "x".into(),
+        },
+    );
+    let at = pad.layout.cell(1).center();
+    let position = Point::new(at.x + MARGIN, at.y + MARGIN);
+    pad.event(
+        &mut host,
+        &Event::Pointer {
+            surface,
+            position,
+            event: PointerEvent::Down(Button::Secondary),
+            modifiers: Modifiers::default(),
+        },
+    );
+    let token = host.menus[0].token;
+    pad.event(
+        &mut host,
+        &Event::Menu {
+            token,
+            item: Some(20),
+        },
+    );
+    assert_eq!(pad.shelf().collections[0].paths, [desk("a")]);
+    assert_eq!(
+        pad.take_requests(),
+        [
+            LaunchpadRequest::Pin {
+                path: desk("b"),
+                first: true
+            },
+            LaunchpadRequest::ShelfChanged
+        ]
+    );
+    // The same item again closes it.
+    pad.toggle_collection(&mut host, anchor, "g");
+    assert!(!pad.is_open());
+}
+
+#[test]
+fn renaming_from_the_dock_edits_the_popup_title() {
+    let mut host = HeadlessHost::new();
+    let mut pad = Launchpad::popup(LaunchpadConfig::default(), games(&["a"]));
+    let anchor = Anchor {
+        dock: Some(Rect::new(900.0, 960.0, 56.0, 62.0)),
+        ..ANCHOR
+    };
+    pad.rename_in_popup(&mut host, anchor, "g");
+    let surface = host.surface("collection-popup").unwrap().0;
+    assert!(pad.is_open() && host.text_input.is_some());
+    pad.event(
+        &mut host,
+        &Event::Text {
+            surface,
+            text: "常用".into(),
+        },
+    );
+    pad.event(
+        &mut host,
+        &Event::Key {
+            surface,
+            key: Key::Enter,
+            modifiers: Modifiers::default(),
+        },
+    );
+    assert_eq!(pad.shelf().collections[0].title, "常用");
+}

@@ -17,7 +17,9 @@ Entry points: `Launchpad::new`, `open`/`close`/`toggle` with an `Anchor`
 order come from `lume-shelf`; `LaunchpadRequest::ShelfChanged` asks the
 shell to save it.
 
-Not here yet (ROADMAP 6b): the collection view, renaming, the add button's
-file picker, dragging items out to the dock or desktop.
+`Launchpad::popup` is the dock's collection popup: the same feature in a
+small panel next to the dock item (`toggle_collection`, `rename_in_popup`).
+
+Not here yet (ROADMAP 6d): dragging items out to the dock or the desktop.
 
 ![launchpad](../../../docs/images/launchpad.png)

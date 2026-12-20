@@ -15,6 +15,13 @@ pub const LABEL_SIZE: f32 = 12.0;
 pub const LABEL_HEIGHT: f32 = 18.0;
 pub const MAX_COLUMNS: usize = 7;
 pub const MAX_ROWS: usize = 3;
+/// The dock's collection popup at its full size (L:1092).
+pub const POPUP: Size = Size {
+    width: 390.0,
+    height: 400.0,
+};
+/// Smallest popup the original agrees to open.
+pub const POPUP_MIN: f32 = 280.0;
 /// Smallest panel the original agrees to open (L:1087).
 pub const MIN: Size = Size {
     width: 480.0,
@@ -120,6 +127,29 @@ impl Layout {
         self.columns * self.rows
     }
 
+    /// The dock's collection popup (L:239-248): the title where the
+    /// search would be, a 3 × 3 grid, the pager at the bottom.
+    pub fn popup(size: Size) -> Self {
+        let (w, h) = (size.width, size.height);
+        let page = Rect::new(w / 2.0 - 50.0, h - 40.0, 100.0, 28.0);
+        let title = Rect::new(24.0, 16.0, w - 48.0, 32.0);
+        Self {
+            size,
+            search: title,
+            text: NOWHERE,
+            add: NOWHERE,
+            grid: Rect::new(18.0, 60.0, w - 36.0, h - 108.0),
+            columns: 3,
+            rows: 3,
+            page,
+            previous: Rect::new(page.x() - 46.0, page.y(), 30.0, 28.0),
+            next: Rect::new(page.x() + 116.0, page.y(), 30.0, 28.0),
+            back: NOWHERE,
+            title,
+            icon: ICON,
+        }
+    }
+
     /// The `i`th cell of a page (L:234).
     pub fn cell(&self, i: usize) -> Rect {
         let (cw, ch) = (
@@ -188,6 +218,28 @@ pub fn placement(work: Rect, dock: Option<Rect>, edge: Edge, scale: u32) -> Opti
     (bounds.width() >= MIN.width && bounds.height() >= MIN.height).then_some(bounds)
 }
 
+/// The collection popup's bounds next to the dock item `item` (its icon
+/// across the plate, logical pixels) on `edge` of `work` (L:1068-1100).
+pub fn popup_placement(work: Rect, item: Rect, edge: Edge) -> Option<Rect> {
+    let bounds = if edge == Edge::Bottom {
+        let below = item.y() - GAP;
+        let w = POPUP.width.min(work.width() - 40.0);
+        let h = POPUP.height.min(below - work.y() - GAP);
+        let x = (item.center().x - w / 2.0).clamp(
+            work.x() + 12.0,
+            (work.right() - w - 12.0).max(work.x() + 12.0),
+        );
+        Rect::new(x, (below - h).max(work.y() + GAP), w, h)
+    } else {
+        let space = space_beside(work, item, edge, GAP);
+        let w = (space.width() - GAP).min(POPUP.width);
+        let h = (space.height() - GAP).min(POPUP.height);
+        let at = popup_origin(space, item, edge, Size::new(w, h));
+        Rect::new(at.x, at.y, w, h)
+    };
+    (bounds.width() >= POPUP_MIN && bounds.height() >= POPUP_MIN).then_some(bounds)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,6 +266,16 @@ mod tests {
         assert_eq!(l.grid, Rect::new(108.0, 74.0, 684.0, 366.0));
         assert_eq!(l.search.x(), 105.0);
         assert_eq!(l.title, Rect::new(330.0, 496.0, 240.0, 30.0));
+    }
+
+    #[test]
+    fn the_popup_sits_over_its_dock_item() {
+        let work = Rect::new(0.0, 0.0, 1920.0, 1032.0);
+        let item = Rect::new(20.0, 960.0, 56.0, 62.0);
+        let r = popup_placement(work, item, Edge::Bottom).unwrap();
+        assert_eq!(r, Rect::new(12.0, 544.0, 390.0, 400.0));
+        let l = Layout::popup(r.size);
+        assert_eq!(l.grid, Rect::new(18.0, 60.0, 354.0, 292.0));
     }
 
     #[test]
