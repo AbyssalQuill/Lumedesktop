@@ -1,0 +1,92 @@
+# Decisions
+
+Each entry says what was decided and why. Behavior that is not listed here
+matches the original (`native-rebuild/`).
+
+## Project
+
+**D1. Windows only.** Lume is a Windows shell. The platform layer exists for
+testing and to keep `unsafe` in one place, not for portability. Interaction
+ideas come from macOS and Windows 11.
+
+**D2. Faithful port, lean code.** Looks, sizes, materials, spring constants,
+timings, menus and drop rules are copied from the C++ code (with `file:line`
+references). The structure is not: one crate per feature, plain data in
+between, no god objects.
+
+**D3. Removed features.** Account login and wallpaper quota, downloading
+upstream wallpapers, the built-in music player (from Folia Major), the
+update check, and the island's remote messages. Nothing in the rewrite
+calls Lume's servers.
+
+**D4. Name and trademark.** The source keeps the Lume name. The README's
+AGPL §7 clause forbids redistributing binaries under the Lume name or logo,
+so user-visible product names must be gathered in one place before anyone
+ships a build. Today they appear in `lume-dock` (`items.rs`: "Lume",
+`menu.rs`: "LumeDesktop").
+
+## Rendering and performance
+
+**D5. Features draw display lists.** A feature builds a `lume_scene::Scene`;
+the backend renders it with Direct2D. Scenes are plain data, so features are
+testable on any OS and previews render with `lume-dock-preview`.
+
+**D6. Idle costs nothing.** Frames are requested only while a spring or
+timer runs and are paced to the vblank of the surface's monitor, capped at
+120 Hz like the original. A backend skips presenting a scene equal to the
+last one. No polling: window changes come from WinEvent hooks.
+
+**D7. Nothing blocks the UI thread.** Upstream #168 found 20–30 s freezes
+from synchronous `IShellWindows` calls. All shell COM, enumeration, icon
+extraction and recycling run on backend workers; the contract only exposes
+caches and events.
+
+**D8. Icons are SVG.** `lume-icons` holds the source SVGs. The Windows
+backend rasterizes them (resvg) per size and color and caches the bitmaps.
+
+## Dock
+
+**D9. Function icons are bare line glyphs.** Launchpad, control center,
+notification area and recycle bin used black PNG tiles. They are now
+minimal transparent line icons (no tile), 56 % of the icon size, one stroke
+width. Their color comes from the brightness behind the plate, sampled by
+the backend: light backdrop gives dark gray ink, dark gives white, with a
+180 ms fade and hysteresis (dark above 0.62, light below 0.52) so it never
+flickers. A faint opposite-tone halo keeps them readable on busy wallpapers.
+Hover shows a soft tile in the same ink. Colors never come from the
+wallpaper's hue. The separator and running dot follow the same tone, which
+only changes anything on light backdrops (they were invisible white there).
+
+**D10. One icon per program.** The original showed a pinned app that was
+running a second time in the running section (#12, #92, #134). A running
+program that belongs to a pinned item now shows only on that item. Matching
+is the original's (same executable, deeper install subfolder, unique stem).
+
+**D11. Settings file tolerates the future.** Unknown keys in
+`dock-preferences.json` are ignored instead of discarding the whole file
+(#56); out-of-range values are clamped. Retired keys (`systemTray`) are not
+written back. Saving is atomic with a backup (`lume-config`).
+
+**D12. Dropping an icon on the Recycle Bin removes it from the dock.** The
+original moved the pinned file itself (`.lnk` or `.exe`) to the Recycle Bin,
+which its own header comment said it would not do. Dropping files from
+Explorer on the bin still recycles them, with the original animation.
+
+**D13. Clicking an app with several windows in front cycles to the
+back-most one**, so repeated clicks visit every window (the original went to
+the next in z-order, which alternates between two).
+
+**D14. New window.** Middle-click, Shift+click and "新建窗口" in the menu
+start another instance (#92). The original had no way to do this.
+
+**D15. Hover survives gaps.** Leaving the hit region keeps hover for 65 ms,
+so crossing between icons never collapses the magnification (#108).
+
+**D16. Menu wording unified.** The two menus mixed "集合/收纳" and two sets
+of material names. Both now say 收纳, 液态玻璃, 磨砂玻璃, 亚克力材质, 无材质.
+"关闭窗口" appears for any item with windows, pinned or not.
+
+**D17. Dead code not ported.** Minimized-window items, the music cover hook,
+the unused tray status, the `position` field's layout role (kept in the
+file), and the legacy edge-summon path (old files still load: `"edge"`
+becomes the shortcut, as the original did on load).

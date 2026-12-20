@@ -1,0 +1,115 @@
+# 架构
+
+Lume 的 Rust 版本：只做 Windows，外观、动效和功能照原版 C++（`native-rebuild/`）一项不改，
+代码按层拆开、尽量精简。交互设计参考 macOS 和 Windows 11。
+
+标记：✓ 已写　✱ 进行中　○ 计划中
+
+## 目录结构
+
+```
+lumedesktop/
+├─ Cargo.toml                     cargo 工作区，统一版本、lint、release 配置          ✓
+├─ AGENTS.md                      给维护者和智能体的入口说明                         ✓
+├─ docs/                          架构图、决策记录、验证说明、路线图、原版规格        ✓
+├─ native-rebuild/                原版 C++，作对照参考，不再修改
+│  └─ ui/                         原版 HTML/CSS 页面，Rust 版原样沿用（设置页、小组件）
+├─ apps/
+│  ├─ lume-shell/                 主进程：组装各组件，跑事件循环                       ○
+│  ├─ lume-genie-host/            最小化神灯动画宿主进程（原版也是独立进程，默认关）    ○
+│  └─ lume-dock-preview/          开发工具：把 Dock 画面导出成 SVG/PNG，和原版对比     ✓
+└─ crates/
+   ├─ foundation/                 地基层：纯逻辑，禁止 unsafe
+   │  ├─ lume-geometry/           点、矩形、DPI 换算                                 ✓
+   │  ├─ lume-motion/             弹簧（闭式解）、贝塞尔曲线、补间，参数照原版         ✓
+   │  └─ lume-config/             设置读写、原子保存、兼容原版设置文件                  ✓
+   ├─ render/
+   │  ├─ lume-scene/              绘制指令表（与平台无关），可导出 SVG                 ✓
+   │  └─ lume-icons/              极简线条图标，只替换 Dock 的功能图标                  ✓
+   ├─ platform/                   平台层：只有这里能调用 Win32
+   │  ├─ lume-platform/           平台接口定义 + 无头实现（测试用）                    ✓
+   │  ├─ lume-platform-windows/   窗口、D2D 绘制、帧时钟、应用枚举、图标、菜单、热键   ○
+   │  ├─ lume-material/           液态玻璃 / 磨砂 / 亚克力材质（对应原版 LumeGlass）   ○
+   │  └─ lume-webview/            WebView2 页面宿主和 JS 桥                           ○
+   └─ features/                   组件层：一个组件一个 crate，互相不直接依赖
+      ├─ lume-dock/               Dock（核心已完成，预览窗、唤出、多屏待做）            ✱
+      ├─ lume-launchpad/          启动台                                             ○
+      ├─ lume-island/             灵动岛：媒体、通知、提醒、工具                        ○
+      ├─ lume-control-center/     控制中心                                           ○
+      ├─ lume-tray/               自制托盘弹出层                                     ○
+      ├─ lume-wallpaper/          壁纸：图片、视频（mpv）、锁屏静帧                    ○
+      ├─ lume-taskbar/            任务栏透明（调用 TranslucentTB 核心）               ○
+      ├─ lume-desktop/            桌面图标、收纳                                     ○
+      ├─ lume-widgets/            时钟、日历、黄历、倒计时、天气、番茄钟、待办、便签等  ○
+      └─ lume-radial/             径向菜单                                           ○
+```
+
+## 分层依赖
+
+上层只依赖下层，不能反过来。组件之间不直接依赖，跨组件的请求（例如 Dock 上点启动台）
+由组件发出请求，`lume-shell` 转给目标组件。
+
+```
+ 进程层   lume-shell ────────────── lume-genie-host
+            │ 组装、转发组件之间的请求
+ 组件层   dock  launchpad  island  control-center  tray  wallpaper  taskbar  desktop  widgets  radial
+            │ 只用下面的接口，不认识 Windows
+ 绘制层   lume-scene（画什么）   lume-icons（图标）
+            │
+ 平台层   lume-platform（接口）◀── 实现 ── lume-platform-windows · lume-material · lume-webview
+            │                          （把 scene 真正画到屏幕上）
+ 地基层   lume-geometry   lume-motion   lume-config
+```
+
+规则：
+
+- 地基层、绘制层、组件层和 `lume-platform` 都是 `#![forbid(unsafe_code)]`。
+  `unsafe` 只允许出现在 `lume-platform-windows`、`lume-material`、`lume-webview`。
+- 组件实现 `lume_platform::App`：收事件、改状态、产出一份 `Scene` 交给平台去画。
+  所以组件逻辑能在 Linux 上用无头平台跑单元测试。
+- 动画只在有东西在动时请求下一帧，静止时零 CPU。
+
+## 运行时进程
+
+```
+lume-shell.exe        主进程，所有组件都在这里
+ ├─ WebView2 子进程    设置页和小组件页面（系统托管）
+ ├─ mpv.exe           视频壁纸
+ ├─ TranslucentTB 核心 任务栏透明
+ └─ lume-genie-host   最小化动画（默认关）
+```
+
+## 和原版的对应关系
+
+| Rust | 原版 C++ |
+|---|---|
+| `lume-dock` | `core/dock/`、`platform/windows/dock/dock_window.cpp`、`apps/shell/dock_session.cpp` |
+| `lume-launchpad` | `platform/windows/dock/launchpad_window.cpp` |
+| `lume-island` | `core/dynamic_island/`、`platform/windows/dynamic_island/`、`apps/shell/*island*` |
+| `lume-control-center` | `platform/windows/control_center/`、`ui/control-center.*` |
+| `lume-tray` | `platform/windows/application_tray.*` |
+| `lume-wallpaper` | `core/wallpaper/`、`platform/windows/wallpaper/`、`mpv_process_controller.*` |
+| `lume-taskbar` | `core/taskbar/`、`platform/windows/taskbar/` |
+| `lume-desktop` | `core/desktop_icons/`、`core/organizer/` 及对应 platform 目录 |
+| `lume-widgets` | `core/{clock,calendar,almanac,countdown,weather,pomodoro,todo,notes,...}` |
+| `lume-material` | `platform/windows/material/` |
+| `lume-genie-host` | `platform/windows/minimize_animation/` |
+| `lume-config` | `core/settings/`、`platform/windows/local_settings_file_store.*` |
+
+## 指引地图
+
+| 想做的事 | 去哪里 |
+|---|---|
+| 了解规则和命令 | 根目录 `AGENTS.md` |
+| 查原版 Dock 的确切行为 | `docs/reference/original-dock.md` |
+| 查上游 issue 和对应模块 | `docs/reference/upstream-issues.md` |
+| 看和原版有意不同的地方 | `docs/DECISIONS.md` |
+| 看哪些已验证、哪些还没 | `docs/VERIFICATION.md` |
+| 看下一步做什么 | `docs/ROADMAP.md` |
+| 看某个 crate 管什么 | 该 crate 的 `README.md` |
+| 看 Dock 效果图 | `docs/images/` |
+
+## 已去掉的功能
+
+账号登录、上游壁纸下载、内置音乐（来自 Folia Major）、更新检查、灵动岛远程消息。
+原因和取舍见 [DECISIONS.md](DECISIONS.md)。

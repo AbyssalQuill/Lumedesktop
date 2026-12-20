@@ -1,0 +1,24 @@
+# Roadmap
+
+Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
+
+1. ✓ Workspace, foundation (`lume-geometry`, `lume-motion`, `lume-config`),
+   display lists (`lume-scene`), platform contract and headless host.
+2. ✓ Dock core (`lume-dock`): items, layout, magnification, drag and drop,
+   menus, drawing; new icon set; preview tool.
+3. `lume-platform-windows`: layered surfaces, Direct2D scene renderer,
+   vblank frame clock, pointer and OLE drop input, program list via WinEvent
+   hooks, shortcut and icon workers, robust window activation (#88, #121,
+   #147, #172), menus with Explorer's context menu, Start/Win+X/tray
+   overflow, recycle worker, backdrop luminance sampling.
+4. `apps/lume-shell`: composition root; runs the dock on Windows.
+5. Dock, remaining: window preview gallery, summon shortcut, one dock per
+   monitor, genie minimize targets, liquid glass and frosted materials
+   (`lume-material`, with fallbacks for #3, #13, #20, #149).
+6. Launchpad and collections popup.
+7. Control center and the notification-area integration (#41, #72, #135).
+8. Dynamic island (without remote messages; #45, #82, #87).
+9. Wallpaper (images, mpv video, lock-screen still; #31, #58, #61) and
+   taskbar (#1, #19, #73, #116).
+10. Desktop icons, organizer and widgets (#4, #16, #18, #159, #163), settings
+    pages through WebView2 (`lume-webview`).
