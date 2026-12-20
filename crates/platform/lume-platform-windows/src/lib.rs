@@ -37,6 +37,7 @@ mod shell;
 mod surface;
 mod svg;
 mod system;
+mod taskbar;
 mod text_input;
 mod tray;
 mod util;
@@ -325,6 +326,7 @@ fn handle(rt: &mut Runtime, m: Msg) {
         Msg::Backdrop => rt.host.request_backdrop(),
         Msg::WallpaperCheck => rt.host.wallpapers.check(),
         Msg::Explorer => {
+            rt.host.taskbar.reassert();
             let monitors: Vec<_> = rt.host.displays.iter().map(|d| d.info.clone()).collect();
             rt.host.wallpapers.reattach(&monitors);
             rt.host.apps.invalidate();
@@ -340,6 +342,7 @@ fn handle(rt: &mut Runtime, m: Msg) {
         }
         Msg::Foreground => {
             rt.host.restack();
+            rt.host.taskbar.reassert();
             for (monitor, active) in fullscreen_changes(&mut rt.host) {
                 rt.app
                     .event(&mut rt.host, &Event::Fullscreen { monitor, active });

@@ -6,7 +6,7 @@ What has been checked, and how. Updated with every milestone.
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | 138 tests pass (geometry, motion, config, shelf, scene, icons, material, dock, launchpad, control center, island, wallpaper, shell) |
+| `cargo test --workspace` | 143 tests pass (geometry, motion, config, shelf, scene, icons, material, dock, launchpad, control center, island, wallpaper, taskbar, shell) |
 | `cargo clippy --workspace --all-targets` (pedantic) | clean |
 | `cargo clippy --workspace --target x86_64-pc-windows-msvc` | clean, including the Windows backend and `lume.exe` |
 | `lume-material` outline constants | equal to the original C++ (`studio-shape.h`, built with g++) for four lens sizes and DPIs |
@@ -58,6 +58,8 @@ every Win32/COM signature, but not behavior. Untested on a real machine:
   mpv embedding and its IPC pipe, the job object, stills through
   `IDesktopWallpaper` and the JPEG frames, restoring the system's picture,
   and the monitor ids against a real `QueryDisplayConfig`;
+- the taskbar: auto-hide through the appbar API, hiding the taskbar
+  windows, the Windows 10 accent and Explorer painting its own again;
 - keyboard focus on the launchpad (`SetForegroundWindow` after a dock click
   or the hotkey), keys and text, the IME (composition window hidden,
   candidates under the caret), the clipboard, and the desktop folder scan.

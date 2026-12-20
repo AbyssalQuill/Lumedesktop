@@ -56,6 +56,9 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
    screen with independent recovery (#31, #58), fullscreen pausing that
    sees exclusive games (#42, #123); monitors keep the original's ids
    (D50).
-9b. Taskbar (#1, #19, #73, #116).
+9b. ✓ (compiles, not yet run) Taskbar (`lume-taskbar`, D52): auto-hide,
+   fully hidden and Windows 10 transparency with a crash-safe journal
+   (#19, #116, #155); Windows 11 transparency (TranslucentTB's injected
+   core) left out.
 10. Desktop icons, organizer and widgets (#4, #16, #18, #159, #163), settings
     pages through WebView2 (`lume-webview`).

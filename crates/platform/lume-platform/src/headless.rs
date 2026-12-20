@@ -85,6 +85,37 @@ impl Media for HeadlessMedia {
     }
 }
 
+/// A taskbar a test can inspect.
+#[derive(Debug, Default)]
+pub struct HeadlessTaskbar {
+    pub auto_hide: bool,
+    pub hidden: bool,
+    pub transparent: bool,
+    /// Answer of `set_transparent` (Windows 11 says no).
+    pub can_be_transparent: bool,
+}
+
+impl crate::Taskbar for HeadlessTaskbar {
+    fn auto_hide(&self) -> bool {
+        self.auto_hide
+    }
+
+    fn set_auto_hide(&mut self, on: bool) {
+        self.auto_hide = on;
+    }
+
+    fn set_hidden(&mut self, hidden: bool) {
+        self.hidden = hidden;
+    }
+
+    fn set_transparent(&mut self, on: bool) -> bool {
+        if self.can_be_transparent {
+            self.transparent = on;
+        }
+        self.can_be_transparent
+    }
+}
+
 /// Wallpapers shown, by monitor identity.
 #[derive(Debug, Default)]
 pub struct HeadlessWallpapers {
@@ -292,6 +323,7 @@ pub struct HeadlessHost {
     pub media: HeadlessMedia,
     pub notices: HeadlessNotices,
     pub wallpapers: HeadlessWallpapers,
+    pub taskbar: HeadlessTaskbar,
     /// What [`Host::now`] answers; tests move it.
     pub clock: f64,
     pub quit: bool,
@@ -342,6 +374,7 @@ impl HeadlessHost {
             media: HeadlessMedia::default(),
             notices: HeadlessNotices::default(),
             wallpapers: HeadlessWallpapers::default(),
+            taskbar: HeadlessTaskbar::default(),
             clock: 0.0,
             quit: false,
             frame_requested: false,
@@ -559,6 +592,10 @@ impl Host for HeadlessHost {
 
     fn wallpapers(&mut self) -> &mut dyn crate::Wallpapers {
         &mut self.wallpapers
+    }
+
+    fn taskbar(&mut self) -> &mut dyn crate::Taskbar {
+        &mut self.taskbar
     }
 
     fn recycle(&mut self, paths: &[PathBuf]) {

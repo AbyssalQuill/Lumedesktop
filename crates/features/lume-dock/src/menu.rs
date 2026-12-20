@@ -9,7 +9,7 @@
 use lume_geometry::Point;
 use lume_platform::{Host, Menu, MenuItem, Modifiers, ShellCommand};
 
-use crate::dock::{Dock, DockRequest};
+use crate::dock::{Dock, DockRequest, TaskbarChoice};
 use crate::items::Kind;
 use crate::prefs::PlateMaterial;
 
@@ -30,6 +30,7 @@ const DELETE_COLLECTION: u32 = 11;
 const ISLAND: u32 = 12;
 const WALLPAPER: u32 = 13;
 const SYSTEM_WALLPAPER: u32 = 14;
+const TASKBAR: u32 = 15; // + 0..=2
 const MATERIAL: u32 = 20; // + 0..=3
 
 const MATERIALS: [(PlateMaterial, &str); 4] = [
@@ -140,6 +141,19 @@ impl Dock {
                 // Until the settings page exists, wallpapers are set here.
                 items.push(action(WALLPAPER, "更换壁纸…"));
                 items.push(action(SYSTEM_WALLPAPER, "恢复系统壁纸"));
+                let [auto, fully, clear] = self.taskbar;
+                items.push(MenuItem::Submenu {
+                    label: "任务栏".into(),
+                    items: [("自动隐藏", auto), ("完全隐藏", fully), ("透明", clear)]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(n, (label, checked))| MenuItem::Action {
+                            id: TASKBAR + n as u32,
+                            label: label.into(),
+                            checked,
+                        })
+                        .collect(),
+                });
                 items.push(MenuItem::Separator);
                 items.push(action(SETTINGS, "打开设置"));
                 items.push(action(DISABLE, "关闭 Dock"));
@@ -196,6 +210,15 @@ impl Dock {
             }
             (SYSTEM_WALLPAPER, ..) => {
                 self.requests.push(DockRequest::ClearWallpaper);
+                changed = false;
+            }
+            (n, ..) if (TASKBAR..TASKBAR + 3).contains(&n) => {
+                let choice = [
+                    TaskbarChoice::AutoHide,
+                    TaskbarChoice::FullyHidden,
+                    TaskbarChoice::Transparent,
+                ][(n - TASKBAR) as usize];
+                self.requests.push(DockRequest::Taskbar(choice));
                 changed = false;
             }
             (ISLAND, ..) => {

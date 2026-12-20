@@ -413,3 +413,21 @@ Gone with the downloads (D49): the official catalog, the encrypted media
 and the loopback media server that fed them to mpv. Their library records
 are kept but not played. Until the settings page exists, the dock's
 background menu has 更换壁纸… and 恢复系统壁纸.
+
+**D52. The taskbar without the TranslucentTB core.** Auto-hide (the appbar
+API), fully hidden (the taskbar windows hidden, auto-hide on underneath so
+the work area grows) and Windows 10's see-through accent
+(`SetWindowCompositionAttribute`) are done in-process. Explorer resets a
+hidden taskbar and its accent, so they are put back after foreground
+changes and Explorer restarts, without polling. Every change is journaled
+in `taskbar-state.json` before it is made and cleared after it is undone;
+the next start replays a journal a crash left, and exit puts everything
+back (#19, #116, #155). The journal's lists of windows and looks became
+flags: undoing touches every taskbar window anyway, and old window handles
+mean nothing after a restart.
+Windows 11's taskbar is XAML that ignores the accent; the original made it
+transparent by starting TranslucentTB's core, which injects into Explorer
+(#1, #48, #49, #73 were its failures). This build does not start it:
+transparency reports itself unsupported on Windows 11, and auto-hide and
+fully hidden work on both. Until the settings page exists, the dock's
+background menu has a 任务栏 submenu.

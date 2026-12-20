@@ -373,8 +373,19 @@ dependencies = [
  "lume-platform",
  "lume-platform-windows",
  "lume-scene",
+ "lume-taskbar",
  "lume-wallpaper",
  "serde",
+]
+
+[[package]]
+name = "lume-taskbar"
+version = "0.1.0"
+dependencies = [
+ "lume-config",
+ "lume-platform",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

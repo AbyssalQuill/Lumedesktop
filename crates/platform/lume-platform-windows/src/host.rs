@@ -50,6 +50,7 @@ pub struct WinHost {
     pub media: crate::media::WinMedia,
     pub notices: crate::notices::WinNotices,
     pub wallpapers: crate::wallpaper::WinWallpapers,
+    pub taskbar: crate::taskbar::WinTaskbar,
 }
 
 impl WinHost {
@@ -76,6 +77,7 @@ impl WinHost {
             media,
             notices,
             wallpapers,
+            taskbar: crate::taskbar::WinTaskbar::default(),
         }
     }
 
@@ -471,6 +473,10 @@ impl Host for WinHost {
 
     fn wallpapers(&mut self) -> &mut dyn lume_platform::Wallpapers {
         &mut self.wallpapers
+    }
+
+    fn taskbar(&mut self) -> &mut dyn lume_platform::Taskbar {
+        &mut self.taskbar
     }
 
     fn system(&mut self) -> &mut dyn lume_platform::System {

@@ -7,11 +7,12 @@ use std::path::PathBuf;
 use crate::islands::Islands;
 use lume_config::Loaded;
 use lume_control_center::{ControlCenter, ControlCenterConfig};
-use lume_dock::{Dock, DockConfig, DockRequest, PlateMaterial, Preferences};
+use lume_dock::{Dock, DockConfig, DockRequest, PlateMaterial, Preferences, TaskbarChoice};
 use lume_geometry::Rect;
 use lume_launchpad::{Anchor, Launchpad, LaunchpadConfig, LaunchpadRequest};
 use lume_platform::{App, Event, Host, HotkeyId, Monitor, MonitorId};
 use lume_scene::{Acrylic, Material};
+use lume_taskbar::{HideBehavior, TaskbarControl};
 use lume_wallpaper::Wallpaper;
 
 /// Token for the wallpaper file picker.
@@ -90,6 +91,7 @@ pub struct Shell {
     control_center: ControlCenter,
     islands: Islands,
     wallpaper: Wallpaper,
+    taskbar: TaskbarControl,
     /// The monitor a wallpaper is being picked for.
     wallpaper_for: Option<String>,
     summon: Option<HotkeyId>,
@@ -114,6 +116,7 @@ impl Shell {
             islands: Islands::new(data_dir),
             wallpaper: Wallpaper::new(wallpaper_root(data_dir, &lume_exe)),
             wallpaper_for: None,
+            taskbar: TaskbarControl::new(data_dir),
             summon: None,
             prefs_path: data_dir.join("dock-preferences.json"),
             lume_exe,
@@ -256,10 +259,53 @@ impl Shell {
             kept.push(dock);
         }
         self.docks = kept;
+        self.share_marks();
+    }
+
+    /// The menu marks the docks show for the island and the taskbar.
+    fn share_marks(&mut self) {
         let island = self.islands.is_on();
+        let t = &self.taskbar.state;
+        let hidden = t.enabled && t.auto_hide_taskbar;
+        let fully = hidden && t.hide_behavior == HideBehavior::FullyHidden;
+        let marks = [
+            hidden && !fully,
+            fully,
+            // A fully hidden taskbar has no look to change.
+            t.enabled && t.transparent_taskbar && !fully,
+        ];
         for dock in &mut self.docks {
             dock.set_island(island);
+            dock.set_taskbar(marks);
         }
+    }
+
+    /// One of the dock menu's taskbar choices.
+    fn taskbar_choice(&mut self, host: &mut dyn Host, choice: TaskbarChoice) {
+        self.taskbar.set(host, |s| {
+            let hidden = s.enabled && s.auto_hide_taskbar;
+            match choice {
+                TaskbarChoice::Transparent => {
+                    let on = !(s.enabled && s.transparent_taskbar);
+                    s.transparent_taskbar = on;
+                    s.enabled = on || hidden;
+                }
+                TaskbarChoice::AutoHide | TaskbarChoice::FullyHidden => {
+                    let behavior = if choice == TaskbarChoice::AutoHide {
+                        HideBehavior::AutoHide
+                    } else {
+                        HideBehavior::FullyHidden
+                    };
+                    let on = !(hidden && s.hide_behavior == behavior);
+                    s.auto_hide_taskbar = on;
+                    if on {
+                        s.hide_behavior = behavior;
+                    }
+                    s.enabled = on || (s.enabled && s.transparent_taskbar);
+                }
+            }
+        });
+        self.share_marks();
     }
 
     /// Registers the summon shortcut from the settings (or drops it).
@@ -394,11 +440,9 @@ impl Shell {
                 }
                 DockRequest::ToggleIsland => {
                     self.islands.toggle(host);
-                    let on = self.islands.is_on();
-                    for dock in &mut self.docks {
-                        dock.set_island(on);
-                    }
+                    self.share_marks();
                 }
+                DockRequest::Taskbar(choice) => self.taskbar_choice(host, choice),
                 // The manager window is a later roadmap step.
                 other => eprintln!("[lume] not available yet: {other:?}"),
             }
@@ -440,6 +484,7 @@ impl App for Shell {
         });
         self.islands.start(host);
         self.wallpaper.start(host);
+        self.taskbar.start(host);
         self.arrange(host);
         self.register_summon(host);
     }
@@ -470,6 +515,7 @@ impl App for Shell {
             _ => {}
         }
         self.wallpaper.event(host, event);
+        self.taskbar.event(host, event);
         let mut n = 0;
         while n < self.docks.len() {
             self.docks[n].event(host, event);
@@ -702,6 +748,34 @@ mod tests {
         assert!(shown.path.starts_with(dir.join("Wallpapers").join("media")));
         shell.handle(&mut host, 0, vec![DockRequest::ClearWallpaper]);
         assert!(host.wallpapers.shown.is_empty());
+    }
+
+    #[test]
+    fn the_dock_menu_hides_the_taskbar_and_exit_puts_it_back() {
+        let dir = temp("taskbar");
+        let mut host = HeadlessHost::new();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+        shell.handle(
+            &mut host,
+            0,
+            vec![DockRequest::Taskbar(TaskbarChoice::FullyHidden)],
+        );
+        assert!(host.taskbar.hidden && host.taskbar.auto_hide);
+        assert_eq!(shell.docks[0].taskbar_marks(), [false, true, false]);
+        shell.handle(
+            &mut host,
+            0,
+            vec![DockRequest::Taskbar(TaskbarChoice::AutoHide)],
+        );
+        assert!(!host.taskbar.hidden && host.taskbar.auto_hide);
+        shell.event(&mut host, &Event::Exit);
+        assert!(!host.taskbar.auto_hide, "put back on exit");
+        // The next start hides it again.
+        let mut host = HeadlessHost::new();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+        assert!(host.taskbar.auto_hide);
     }
 
     #[test]

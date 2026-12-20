@@ -14,6 +14,7 @@ The Windows backend: `run(app)` drives an `App` with real windows.
 | `notices.rs` | toasts through the notification listener, taskbar flashes, notice targets (D48) |
 | `activate.rs` | bringing a notice's sender or the player forward, tray-hidden windows included |
 | `wallpaper.rs` | stills as the system wallpaper, mpv players behind the icons in a job object (D51) |
+| `taskbar.rs` | auto-hide, hiding the taskbar windows, the Windows 10 accent (D52) |
 | `genie.rs` | windows pouring into and out of dock icons as DWM thumbnail strips (D42) |
 | `text_input.rs` | keys, text, the IME and the clipboard |
 | `worker.rs` | background threads (shell questions, user actions) |

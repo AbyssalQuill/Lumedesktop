@@ -17,7 +17,7 @@ pub mod metrics;
 pub mod prefs;
 pub mod preview;
 
-pub use dock::{Dock, DockConfig, DockRequest};
+pub use dock::{Dock, DockConfig, DockRequest, TaskbarChoice};
 pub use items::{Item, Kind};
 pub use prefs::{PlateMaterial, Preferences, SummonMode};
 

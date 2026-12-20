@@ -68,6 +68,16 @@ pub enum DockRequest {
     ChooseWallpaper,
     /// Put the system's own wallpaper back on this dock's monitor.
     ClearWallpaper,
+    /// Toggle one of the taskbar's choices.
+    Taskbar(TaskbarChoice),
+}
+
+/// The taskbar choices the dock's menu offers until the settings page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskbarChoice {
+    AutoHide,
+    FullyHidden,
+    Transparent,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -149,6 +159,8 @@ pub struct Dock {
     pub(crate) prefs: Preferences,
     /// Whether the island is on, for the menu's check mark.
     pub(crate) island: bool,
+    /// Auto-hidden, fully hidden, transparent: the taskbar menu's marks.
+    pub(crate) taskbar: [bool; 3],
     config: DockConfig,
     pub(crate) items: Vec<Item>,
     pub(crate) motion: Vec<ItemMotion>,
@@ -202,6 +214,7 @@ impl Dock {
     pub fn new(prefs: Preferences, config: DockConfig) -> Self {
         Self {
             island: false,
+            taskbar: [false; 3],
             prefs: prefs.normalized(),
             config,
             items: Vec::new(),
@@ -269,6 +282,16 @@ impl Dock {
     }
 
     /// Replaces the preferences (changed in settings or by another dock).
+    /// The taskbar marks the menu shows.
+    pub fn taskbar_marks(&self) -> [bool; 3] {
+        self.taskbar
+    }
+
+    /// Tells the dock how the taskbar is set (its menu shows it).
+    pub fn set_taskbar(&mut self, marks: [bool; 3]) {
+        self.taskbar = marks;
+    }
+
     /// Tells the dock whether the island is on (its menu shows it).
     pub fn set_island(&mut self, on: bool) {
         self.island = on;

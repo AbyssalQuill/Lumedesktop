@@ -17,6 +17,7 @@ pub mod display_id;
 pub mod headless;
 pub mod media;
 pub mod system;
+pub mod taskbar;
 pub mod wallpaper;
 
 pub use media::{Media, MediaCommand, Notice, NoticeAccess, NoticeSource, Notices, NowPlaying};
@@ -25,6 +26,7 @@ pub use system::{
     Choice, Device, HotspotBlock, JoinStatus, Network, SettingsPage, Switch, System, SystemChange,
     SystemDetail, SystemState,
 };
+pub use taskbar::Taskbar;
 pub use wallpaper::{WallpaperKind, WallpaperSpec, WallpaperStatus, Wallpapers};
 
 use std::path::{Path, PathBuf};
@@ -536,6 +538,8 @@ pub trait Host {
     fn notices(&mut self) -> &mut dyn Notices;
     /// Wallpapers behind the desktop icons.
     fn wallpapers(&mut self) -> &mut dyn Wallpapers;
+    /// The Windows taskbar.
+    fn taskbar(&mut self) -> &mut dyn Taskbar;
     /// Seconds on the clock that [`Event::Frame`] uses.
     fn now(&self) -> f64;
     /// Radios, sound, brightness and the rest of the control center's.
