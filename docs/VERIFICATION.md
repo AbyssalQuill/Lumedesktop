@@ -6,11 +6,11 @@ What has been checked, and how. Updated with every milestone.
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | 87 tests pass (geometry, motion, config, shelf, scene, icons, material, dock, launchpad, shell) |
+| `cargo test --workspace` | 96 tests pass (geometry, motion, config, shelf, scene, icons, material, dock, launchpad, shell) |
 | `cargo clippy --workspace --all-targets` (pedantic) | clean |
 | `cargo clippy --workspace --target x86_64-pc-windows-msvc` | clean, including the Windows backend and `lume.exe` |
 | `lume-material` outline constants | equal to the original C++ (`studio-shape.h`, built with g++) for four lens sizes and DPIs |
-| `lume-dock-preview` | renders the dock at rest and hovered, on dark and light backdrops, the window gallery and the launchpad (`docs/images/`) |
+| `lume-dock-preview` | renders the dock at rest and hovered, on dark and light backdrops, the window gallery, the launchpad, its search and an open collection (`docs/images/`) |
 
 The dock's behavior tests drive it through the headless host: hover and
 magnification, idle after settling, clicks (launch, minimize, cycle),
@@ -23,8 +23,11 @@ The launchpad's tests cover opening above the dock from the droplet,
 launching on click, search with every term and Esc, Enter, paging by wheel,
 chevron and arrow keys, drag to arrange (saved) and into a collection, the
 item menu's remove, file drops, IME composition drawn inline with the IME
-following the caret, reduced motion, and a caret that blinks on a timer
-without drawing frames.
+following the caret, reduced motion, a caret that blinks on a timer
+without drawing frames, and collections: opening in place and closing,
+back button and dim space, dragging out, item and tile menus (pin, show in
+Explorer, dock, rename at the label, delete), the add button's picker and
+new collections, and tiles keeping their slots while an item is dragged.
 
 ## Not verified yet
 

@@ -26,8 +26,13 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
    and added files in a paged glass panel above the dock, droplet opening,
    search with IME, paging, drag to arrange and into collections, file drops,
    remove from launchpad; shared shelf in `lume-shelf`.
-6b. Collection view and the dock's collection popup, renaming, the add
-   button's file picker, dragging items out to the dock or the desktop.
+6b. ✓ (compiles, not yet run) Collections in the launchpad: the view
+   growing out of its tile, its own search and 3 × 3 pages, arranging,
+   dragging out; item menus (pin, show in Explorer, remove, take out);
+   collection menus (on the dock, rename at the label, delete); the add
+   button's file and folder picker and new collections.
+6c. The dock's collection popup, and dragging launchpad items out to the
+   dock or the desktop.
 7. Control center and the notification-area integration (#41, #72, #135).
 8. Dynamic island (without remote messages; #45, #82, #87).
 9. Wallpaper (images, mpv video, lock-screen still; #31, #58, #61) and

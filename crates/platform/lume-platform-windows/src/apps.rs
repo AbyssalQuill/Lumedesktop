@@ -201,4 +201,8 @@ impl Apps for WinApps {
     fn refresh_desktop(&mut self) {
         self.workers.send(Job::Desktop);
     }
+
+    fn reveal(&mut self, path: &Path) {
+        self.workers.send(Job::Reveal(path.to_owned()));
+    }
 }

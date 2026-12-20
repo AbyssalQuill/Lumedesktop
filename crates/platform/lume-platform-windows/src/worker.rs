@@ -32,6 +32,7 @@ pub enum Job {
     Shaders,
     Launch(PathBuf, Vec<PathBuf>),
     Recycle(Vec<PathBuf>),
+    Reveal(PathBuf),
 }
 
 #[derive(Debug)]
@@ -74,7 +75,7 @@ impl Workers {
 
     pub fn send(&self, job: Job) {
         let queue = match job {
-            Job::Launch(..) | Job::Recycle(_) => &self.action,
+            Job::Launch(..) | Job::Recycle(_) | Job::Reveal(_) => &self.action,
             _ => &self.shell,
         };
         let _ = queue.send(job);
@@ -112,6 +113,10 @@ fn run(rx: &Receiver<Job>, done: &Mutex<Vec<Done>>, notify: isize) {
                 None
             }
             Job::Recycle(paths) => Some(Done::Recycled(crate::shell::recycle(&paths))),
+            Job::Reveal(path) => {
+                crate::shell::reveal(&path);
+                None
+            }
         };
         if let Some(result) = result {
             done.lock().expect("worker results").push(result);

@@ -37,9 +37,25 @@ pub struct Layout {
     pub page: Rect,
     pub previous: Rect,
     pub next: Rect,
+    /// The collection view's back button (off-panel in the main view).
+    pub back: Rect,
+    /// The collection view's title (off-panel in the main view).
+    pub title: Rect,
     /// Icon side before fitting into a cell.
     pub icon: f32,
 }
+
+/// Where controls that a view does not have are parked.
+const NOWHERE: Rect = Rect {
+    origin: lume_geometry::Point {
+        x: -1000.0,
+        y: -1000.0,
+    },
+    size: Size {
+        width: 0.0,
+        height: 0.0,
+    },
+};
 
 impl Layout {
     /// L:200-232 (the launchpad, not maximized).
@@ -62,7 +78,41 @@ impl Layout {
             page: Rect::new(w / 2.0 - 50.0, h - 46.0, 100.0, 30.0),
             previous: Rect::new(w / 2.0 - 96.0, h - 46.0, 30.0, 30.0),
             next: Rect::new(w / 2.0 + 66.0, h - 46.0, 30.0, 30.0),
+            back: NOWHERE,
+            title: NOWHERE,
             icon,
+        }
+    }
+
+    /// The collection view over the same panel (L:169-187): a back
+    /// button, the search beside it, a 3 × 3 grid and the title below.
+    pub fn collection(size: Size, icon_scale: u32) -> Self {
+        let main = Self::new(size, icon_scale);
+        let (w, h) = (size.width, size.height);
+        let back = Rect::new(22.0, 20.0, 38.0, 38.0);
+        let x = main.search.x().max(back.right() + 16.0);
+        let search = Rect::new(
+            x,
+            main.search.y(),
+            main.search.width().min(w - x - 36.0),
+            36.0,
+        );
+        let grid = Rect::new(w * 0.12, 74.0, w * 0.76, (h - 174.0).max(120.0));
+        let page = Rect::new(w / 2.0 - 50.0, h - 82.0, 100.0, 28.0);
+        Self {
+            size,
+            search,
+            text: Rect::new(x + 40.0, 32.0, search.width() - 56.0, 20.0),
+            add: NOWHERE,
+            grid,
+            columns: ((grid.width() / (main.icon + 32.0)) as usize).clamp(1, 3),
+            rows: ((grid.height() / (main.icon + 38.0)) as usize).clamp(1, 3),
+            page,
+            previous: Rect::new(page.x() - 46.0, page.y() - 1.0, 30.0, 30.0),
+            next: Rect::new(page.x() + 116.0, page.y() - 1.0, 30.0, 30.0),
+            back,
+            title: Rect::new(w / 2.0 - 120.0, h - 44.0, 240.0, 30.0),
+            icon: main.icon,
         }
     }
 
@@ -155,6 +205,15 @@ mod tests {
             (36.0 + 828.0 / 7.0, 80.0 + 404.0 / 3.0)
         );
         assert_eq!(l.icon_side(cell), 52.0);
+    }
+
+    #[test]
+    fn the_collection_view_has_a_three_by_three_grid() {
+        let l = Layout::collection(PANEL, 100);
+        assert_eq!((l.columns, l.rows), (3, 3));
+        assert_eq!(l.grid, Rect::new(108.0, 74.0, 684.0, 366.0));
+        assert_eq!(l.search.x(), 105.0);
+        assert_eq!(l.title, Rect::new(330.0, 496.0, 240.0, 30.0));
     }
 
     #[test]

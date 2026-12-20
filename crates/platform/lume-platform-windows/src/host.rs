@@ -393,6 +393,16 @@ impl Host for WinHost {
         }
     }
 
+    fn pick_files(&mut self, surface: SurfaceId, folders: bool, title: &str, token: u32) {
+        let owner = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.input)
+            .unwrap_or(self.owner);
+        let paths = crate::shell::pick(owner, folders, title);
+        crate::post(lume_platform::Event::Picked { token, paths });
+    }
+
     fn apps(&mut self) -> &mut dyn Apps {
         &mut self.apps
     }

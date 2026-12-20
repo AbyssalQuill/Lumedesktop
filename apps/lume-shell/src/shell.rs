@@ -52,6 +52,8 @@ fn launchpad_config(prefs: &Preferences) -> LaunchpadConfig {
         },
         scale: prefs.launchpad_scale,
         icon_scale: prefs.launchpad_icon_scale,
+        pinned: prefs.pinned.clone(),
+        docked: prefs.dock_collections.clone(),
     }
 }
 
@@ -86,6 +88,15 @@ impl Shell {
         &self.docks
     }
 
+    /// The first launchpad item's centre on its surface.
+    #[cfg(test)]
+    fn launchpad_item_center() -> lume_geometry::Point {
+        let c = lume_launchpad::layout::Layout::new(lume_launchpad::layout::PANEL, 100)
+            .cell(0)
+            .center();
+        lume_geometry::Point::new(c.x + lume_launchpad::MARGIN, c.y + lume_launchpad::MARGIN)
+    }
+
     /// Saves the settings and hands them to every dock except `except`
     /// and to the launchpad.
     fn share_prefs(&mut self, host: &mut dyn Host, except: Option<usize>) {
@@ -104,15 +115,52 @@ impl Shell {
         );
     }
 
+    /// Applies what the launchpad asked for to the shared settings, then
+    /// saves and shares them once.
     fn launchpad_requests(&mut self, host: &mut dyn Host) {
-        for request in self.launchpad.take_requests() {
+        let requests = self.launchpad.take_requests();
+        if requests.is_empty() {
+            return;
+        }
+        self.prefs.shelf = self.launchpad.shelf().clone();
+        for request in requests {
             match request {
-                LaunchpadRequest::ShelfChanged => {
-                    self.prefs.shelf = self.launchpad.shelf().clone();
-                    self.share_prefs(host, None);
+                LaunchpadRequest::ShelfChanged => {}
+                LaunchpadRequest::Pin(path) => {
+                    let end = self.prefs.pinned.len();
+                    self.prefs.pin_at(&path, end);
+                }
+                LaunchpadRequest::Unpin(path) => {
+                    self.prefs.unpin(&path);
+                }
+                LaunchpadRequest::DockCollection { id, on } => {
+                    self.prefs.dock_collections.retain(|d| *d != id);
+                    if on {
+                        // Its members leave the dock's pinned list
+                        // (`dock_model.cpp:875`).
+                        self.prefs.dock_collections.insert(0, id.clone());
+                        let members = self
+                            .prefs
+                            .collection(&id)
+                            .map(|c| c.paths.clone())
+                            .unwrap_or_default();
+                        for path in &members {
+                            self.prefs.unpin(path);
+                        }
+                    }
+                }
+                LaunchpadRequest::CollectionDeleted { id, members } => {
+                    // A collection that was on the dock hands its members
+                    // to the dock (`dock_session.cpp:1794`).
+                    if self.prefs.dock_collections.contains(&id) {
+                        for (slot, path) in members.iter().enumerate() {
+                            self.prefs.pin_at(path, slot);
+                        }
+                    }
                 }
             }
         }
+        self.share_prefs(host, None);
     }
 
     /// Makes the set of docks match the monitors and settings: keeps docks
@@ -451,6 +499,28 @@ mod tests {
         let saved: Preferences = lume_config::load(&dir.join("dock-preferences.json")).value();
         assert_eq!(saved.shelf.added, [PathBuf::from("D:\\zed.exe")]);
         assert_eq!(shell.docks()[0].prefs().shelf.added.len(), 1);
+
+        // Pinning from the launchpad reaches the dock.
+        let pad = host.surface("launchpad").unwrap().0;
+        let item = Shell::launchpad_item_center();
+        shell.event(
+            &mut host,
+            &Event::Pointer {
+                surface: pad,
+                position: item,
+                event: lume_platform::PointerEvent::Down(lume_platform::Button::Secondary),
+                modifiers: lume_platform::Modifiers::default(),
+            },
+        );
+        let token = host.menus.last().unwrap().token;
+        shell.event(
+            &mut host,
+            &Event::Menu {
+                token,
+                item: Some(20),
+            },
+        );
+        assert_eq!(shell.docks()[0].prefs().pinned.len(), 1);
 
         shell.handle(&mut host, 0, vec![DockRequest::HideOverlays]);
         assert!(!shell.launchpad.is_open());

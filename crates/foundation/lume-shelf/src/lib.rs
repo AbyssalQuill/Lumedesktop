@@ -152,14 +152,18 @@ impl Shelf {
     }
 
     /// Moves `paths` into collection `id`, out of any other collection (a
-    /// path lives in one place).
+    /// path lives in one place). They are also remembered as added, so
+    /// taking one out of the collection later returns it to the grid
+    /// (M:775).
     pub fn collect(&mut self, id: &str, paths: &[PathBuf]) -> bool {
-        if self.collection(id).is_none() {
+        if self.collection(id).is_none() || paths.is_empty() {
             return false;
         }
         for path in paths {
             self.uncollect(path);
         }
+        self.added.extend(paths.iter().cloned());
+        dedupe(&mut self.added, MAX_ADDED);
         let c = self
             .collections
             .iter_mut()
@@ -168,6 +172,93 @@ impl Shelf {
         c.paths.extend(paths.iter().cloned());
         dedupe(&mut c.paths, MAX_ADDED);
         true
+    }
+
+    /// Takes `path` out of collection `id`; it shows in the grid again.
+    pub fn take_out(&mut self, id: &str, path: &Path) -> bool {
+        let k = path_key(path);
+        let Some(c) = self.collections.iter_mut().find(|c| c.id == id) else {
+            return false;
+        };
+        let before = c.paths.len();
+        c.paths.retain(|p| path_key(p) != k);
+        if c.paths.len() == before {
+            return false;
+        }
+        // Make sure it has somewhere to show (older files did not always
+        // list members as added).
+        self.added.push(path.to_owned());
+        dedupe(&mut self.added, MAX_ADDED);
+        true
+    }
+
+    /// A new empty collection, first in the grid (M:740; the session put
+    /// it at the front). `false` at the limit or for a taken id.
+    pub fn create_collection(&mut self, id: &str, title: &str) -> bool {
+        if !valid_id(id)
+            || title.trim().is_empty()
+            || self.collections.len() >= MAX_COLLECTIONS
+            || self.collection(id).is_some()
+        {
+            return false;
+        }
+        self.collections.push(Collection {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            paths: Vec::new(),
+        });
+        self.order.insert(0, collection_key(id));
+        self.order.truncate(MAX_ORDER);
+        true
+    }
+
+    pub fn rename_collection(&mut self, id: &str, title: &str) -> bool {
+        let title = title.trim();
+        match self.collections.iter_mut().find(|c| c.id == id) {
+            Some(c) if !title.is_empty() && c.title != title => {
+                title.clone_into(&mut c.title);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Deletes collection `id`; its members go back to the grid (M:759).
+    /// Returns the members.
+    pub fn delete_collection(&mut self, id: &str) -> Option<Vec<PathBuf>> {
+        let i = self.collections.iter().position(|c| c.id == id)?;
+        let c = self.collections.remove(i);
+        self.added.extend(c.paths.iter().cloned());
+        dedupe(&mut self.added, MAX_ADDED);
+        let key = collection_key(id);
+        self.order.retain(|k| *k != key);
+        Some(c.paths)
+    }
+
+    /// Saves a collection's own order.
+    pub fn arrange_collection(&mut self, id: &str, paths: Vec<PathBuf>) -> bool {
+        match self.collections.iter_mut().find(|c| c.id == id) {
+            Some(c) if c.paths != paths => {
+                c.paths = paths;
+                dedupe(&mut c.paths, MAX_ADDED);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A collection's members as entries, in its own order.
+    pub fn collection_entries(&self, id: &str, name: impl Fn(&Path) -> String) -> Vec<Entry> {
+        self.collection(id).map_or_else(Vec::new, |c| {
+            c.paths
+                .iter()
+                .map(|p| Entry {
+                    kind: EntryKind::Item(p.clone()),
+                    name: name(p),
+                    added: true,
+                })
+                .collect()
+        })
     }
 
     /// Hides `path` from the launchpad: an added path is forgotten, a
@@ -180,6 +271,11 @@ impl Shelf {
         if on_desktop && !self.removed.iter().any(|p| path_key(p) == k) {
             self.removed.push(path.to_owned());
             changed = true;
+        }
+        if changed {
+            // M:868: its saved slot goes too.
+            self.order
+                .retain(|o| o.starts_with(COLLECTION) || path_key(Path::new(o)) != k);
         }
         changed | self.uncollect(path)
     }
@@ -349,6 +445,24 @@ mod tests {
         assert!(matches("ＡＢＣ 工具", "abc"));
         assert!(!matches("Visual Studio", "code"));
         assert!(matches("anything", "  "));
+    }
+
+    #[test]
+    fn collections_keep_members_findable() {
+        let mut shelf = Shelf::default();
+        let desktop = [PathBuf::from("C:\\Desk\\a.lnk")];
+        assert!(shelf.create_collection("g", "游戏"));
+        assert!(!shelf.create_collection("g", "again"));
+        assert!(shelf.collect("g", &desktop));
+        assert_eq!(paths(&shelf.entries(&desktop, name)), ["游戏"]);
+        assert!(shelf.take_out("g", &desktop[0]));
+        assert_eq!(paths(&shelf.entries(&desktop, name)), ["游戏", "a"]);
+        shelf.collect("g", &desktop);
+        assert!(shelf.rename_collection("g", " 玩 "));
+        assert_eq!(shelf.collections[0].title, "玩");
+        assert_eq!(shelf.delete_collection("g").unwrap(), desktop);
+        assert_eq!(paths(&shelf.entries(&desktop, name)), ["a"]);
+        assert!(shelf.order.is_empty());
     }
 
     #[test]

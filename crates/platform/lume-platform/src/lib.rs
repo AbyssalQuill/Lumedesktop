@@ -225,6 +225,12 @@ pub enum Event {
         token: u32,
         item: Option<u32>,
     },
+    /// The files or folders chosen in [`Host::pick_files`] with the same
+    /// token; empty when the dialog was cancelled.
+    Picked {
+        token: u32,
+        paths: Vec<PathBuf>,
+    },
     /// A [`Host::recycle`] call finished.
     Recycled {
         ok: bool,
@@ -303,6 +309,8 @@ pub trait Apps {
     /// Rescans the desktop in the background; [`Event::AppsChanged`]
     /// follows if anything changed.
     fn refresh_desktop(&mut self);
+    /// Opens the folder holding `path` in Explorer with it selected.
+    fn reveal(&mut self, path: &Path);
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -456,6 +464,9 @@ pub trait Host {
     /// arrives as [`Event::Menu`] with the same `token`.
     fn show_menu(&mut self, surface: SurfaceId, at: Point, menu: &Menu, token: u32);
     fn shell(&mut self, command: ShellCommand);
+    /// Asks the user for files (or folders) with the system's open dialog,
+    /// owned by `surface`. The answer arrives as [`Event::Picked`].
+    fn pick_files(&mut self, surface: SurfaceId, folders: bool, title: &str, token: u32);
 
     fn apps(&mut self) -> &mut dyn Apps;
     /// Moves paths to the Recycle Bin in the background; the outcome arrives

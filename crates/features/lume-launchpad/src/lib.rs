@@ -2,7 +2,8 @@
 //! dock, with search and drag-to-arrange. Ported from the original's
 //! `launchpad_window.cpp`; see `docs/reference/original-launchpad.md`.
 //!
-//! * [`Launchpad`]: state, input and motion (`launchpad`), drawing (`draw`).
+//! * [`Launchpad`]: state and motion (`launchpad`), input, menus and
+//!   renaming (`input`), drawing (`draw`).
 //! * [`layout`]: the panel's geometry and where it goes on screen.
 //! * [`field`]: the search field's text editing.
 //!
@@ -12,6 +13,7 @@
 
 mod draw;
 pub mod field;
+mod input;
 mod launchpad;
 pub mod layout;
 

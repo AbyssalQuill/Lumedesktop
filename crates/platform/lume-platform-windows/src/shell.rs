@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use lume_platform::{DesktopItem, TargetInfo};
-use windows::Win32::Foundation::SIZE;
+use windows::Win32::Foundation::{HWND, SIZE};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
     DeleteObject, GetDIBits, GetObjectW, HBITMAP,
@@ -17,12 +17,14 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Shell::{
     FOF_ALLOWUNDO, FOF_NOCONFIRMMKDIR, FOFX_RECYCLEONDELETE, FOLDERID_Desktop,
-    FOLDERID_PublicDesktop, FileOperation, IFileOperation, IShellItem, IShellItemImageFactory,
-    IShellLinkW, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
-    SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHFILEINFOW, SHGFI_DISPLAYNAME, SHGetFileInfoW,
-    SHGetKnownFolderPath, SHGetNameFromIDList, SIGDN_DESKTOPABSOLUTEPARSING, SIIGBF_BIGGERSIZEOK,
-    SIIGBF_ICONONLY, SLGP_RAWPATH, SLR_NO_UI, SLR_NOSEARCH, SLR_NOTRACK, ShellExecuteExW,
-    ShellLink,
+    FOLDERID_PublicDesktop, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
+    FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, FileOperation, IFileOpenDialog,
+    IFileOperation, ILCreateFromPathW, ILFree, IShellItem, IShellItemImageFactory, IShellLinkW,
+    KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHCreateItemFromParsingName,
+    SHELLEXECUTEINFOW, SHFILEINFOW, SHGFI_DISPLAYNAME, SHGetFileInfoW, SHGetKnownFolderPath,
+    SHGetNameFromIDList, SHOpenFolderAndSelectItems, SIGDN_DESKTOPABSOLUTEPARSING,
+    SIGDN_FILESYSPATH, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SLGP_RAWPATH, SLR_NO_UI, SLR_NOSEARCH,
+    SLR_NOTRACK, ShellExecuteExW, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows_core::{Interface, PCWSTR, w};
@@ -96,7 +98,7 @@ fn resolve_link(path: &Path) -> Option<(Option<PathBuf>, bool)> {
         let p = wide_path(path);
         file.Load(PCWSTR(p.as_ptr()), STGM_READ).ok()?;
         let _ = link.Resolve(
-            windows::Win32::Foundation::HWND::default(),
+            HWND::default(),
             (SLR_NO_UI.0 | SLR_NOSEARCH.0 | SLR_NOTRACK.0) as u32,
         );
         if let Ok(pidl) = link.GetIDList() {
@@ -303,6 +305,56 @@ pub fn desktop_items() -> Vec<DesktopItem> {
     }
     items.sort_by(|a, b| a.path.cmp(&b.path));
     items
+}
+
+/// Opens Explorer on the folder holding `path`, with it selected.
+pub fn reveal(path: &Path) {
+    unsafe {
+        let item = ILCreateFromPathW(PCWSTR(wide_path(path).as_ptr()));
+        if item.is_null() {
+            return;
+        }
+        let _ = SHOpenFolderAndSelectItems(item, None, 0);
+        ILFree(Some(item));
+    }
+}
+
+/// The system open dialog over `owner`: files or folders, several at once.
+/// Runs a modal loop on the UI thread, like a menu.
+pub fn pick(owner: HWND, folders: bool, title: &str) -> Vec<PathBuf> {
+    let run = || -> windows_core::Result<Vec<PathBuf>> {
+        unsafe {
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            let kind = if folders {
+                FOS_PICKFOLDERS
+            } else {
+                FOS_FILEMUSTEXIST
+            };
+            dialog.SetOptions(
+                dialog.GetOptions()?
+                    | FOS_FORCEFILESYSTEM
+                    | FOS_ALLOWMULTISELECT
+                    | FOS_PATHMUSTEXIST
+                    | kind,
+            )?;
+            dialog.SetTitle(PCWSTR(wide(title).as_ptr()))?;
+            if dialog.Show(Some(owner)).is_err() {
+                return Ok(Vec::new());
+            }
+            let results = dialog.GetResults()?;
+            let mut paths = Vec::new();
+            for i in 0..results.GetCount()? {
+                let name = results.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH)?;
+                if let Ok(s) = name.to_string() {
+                    paths.push(PathBuf::from(s));
+                }
+                CoTaskMemFree(Some(name.0 as *const _));
+            }
+            Ok(paths)
+        }
+    };
+    run().unwrap_or_default()
 }
 
 fn known_folder(id: &windows_core::GUID) -> Option<PathBuf> {

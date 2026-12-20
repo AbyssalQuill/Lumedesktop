@@ -74,7 +74,50 @@ fn main() {
         &surface_scene(&host, "launchpad"),
         Color::rgb(0x2b, 0x3a, 0x4a),
     );
+    // The collection view, open over the dimmed grid.
+    let (mut pad, mut host) = launchpad();
+    let tile = lume_launchpad::layout::Layout::new(pad_size(&host), 100)
+        .cell(14)
+        .center();
+    for event in [
+        PointerEvent::Move,
+        PointerEvent::Down(lume_platform::Button::Primary),
+        PointerEvent::Up(lume_platform::Button::Primary),
+    ] {
+        pad.event(
+            &mut host,
+            &Event::Pointer {
+                surface,
+                position: Point::new(
+                    tile.x + lume_launchpad::MARGIN,
+                    tile.y + lume_launchpad::MARGIN,
+                ),
+                event,
+                modifiers: Modifiers::default(),
+            },
+        );
+    }
+    let mut t = 10.0;
+    while host.take_frame_request() && t < 13.0 {
+        t += 1.0 / 60.0;
+        pad.event(&mut host, &Event::Frame { time: t });
+    }
+    write(
+        &out.join("launchpad-collection"),
+        &surface_scene(&host, "launchpad"),
+        Color::rgb(0x2b, 0x3a, 0x4a),
+    );
     println!("wrote previews to {}", out.display());
+}
+
+/// The launchpad panel's size on the headless monitor.
+fn pad_size(host: &HeadlessHost) -> lume_geometry::Size {
+    let (_, s) = host.surface("launchpad").expect("launchpad");
+    let m = lume_launchpad::MARGIN;
+    lume_geometry::Size::new(
+        s.spec.bounds.width() - 2.0 * m,
+        s.spec.bounds.height() - 2.0 * m,
+    )
 }
 
 fn surface_scene(host: &HeadlessHost, name: &str) -> lume_scene::Scene {

@@ -219,3 +219,20 @@ reach the dock. Here it moves within the launchpad's surface, which has a
 96 DIP margin for the opening spring and the glass shadow. Dragging out to
 the dock or the desktop comes with the collection view (ROADMAP 6b).
 
+**D37. The grid behind an open collection is dimmed, not blurred.** The
+original froze the grid's pixels and blurred them under the collection.
+Scenes have no blur, so the rewrite freezes the grid's drawing instead and
+fades it to 12 % under the same black veil (34 %). The motion is the
+original's: the collection grows out of its tile on an 18/0.8 spring and
+shrinks back into it.
+
+**D38. A new collection is named at once.** "新建收纳" used to create a
+tile called 新建收纳 and leave renaming to its menu. Now the new tile comes
+first in the grid with its name selected for typing, as Explorer does for a
+new folder; Enter keeps it, Esc keeps the default name.
+
+**D39. The add button asks once.** The original showed "添加文件…" and then
+a second menu for files or folders. The rewrite shows files and folders as
+a submenu of the first, so one menu does it. The dialog titles and what it
+adds are unchanged.
+

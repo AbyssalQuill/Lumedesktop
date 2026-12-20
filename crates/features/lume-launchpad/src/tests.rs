@@ -323,7 +323,7 @@ fn losing_focus_closes_but_a_menu_does_not() {
     let token = rig.host.menus[0].token;
     rig.send(Event::Menu {
         token,
-        item: Some(1),
+        item: Some(23),
     });
     assert_eq!(rig.pad.shelf().removed, [desk("a")], "从启动台移除");
     assert!(rig.names().is_empty());
@@ -391,4 +391,254 @@ fn the_caret_blinks_on_a_timer_only_while_focused() {
     assert!(!rig.host.take_frame_request(), "blinking draws no frames");
     rig.focus(false);
     assert!(rig.host.timers.is_empty());
+}
+
+fn games(paths: &[&str]) -> Shelf {
+    Shelf {
+        collections: vec![Collection {
+            id: "g".into(),
+            title: "游戏".into(),
+            paths: paths.iter().map(|n| desk(n)).collect(),
+        }],
+        ..Shelf::default()
+    }
+}
+
+/// The labels of the menu shown last, flattened.
+fn menu_labels(host: &HeadlessHost) -> Vec<String> {
+    fn walk(items: &[lume_platform::MenuItem], out: &mut Vec<String>) {
+        for item in items {
+            match item {
+                lume_platform::MenuItem::Action { label, .. } => out.push(label.clone()),
+                lume_platform::MenuItem::Submenu { label, items } => {
+                    out.push(label.clone());
+                    walk(items, out);
+                }
+                lume_platform::MenuItem::Separator => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&host.menus.last().unwrap().menu.items, &mut out);
+    out
+}
+
+#[test]
+fn a_collection_opens_in_place_and_closes_back_into_its_tile() {
+    let mut rig = Rig::new(&["x", "y"], games(&["a", "b"]));
+    rig.open();
+    assert_eq!(rig.names(), ["x", "y", "游戏"]);
+    rig.typed("游");
+    assert_eq!(rig.names(), ["游戏"]);
+    let tile = rig.cell_center(0);
+    rig.click(tile);
+    assert!(rig.pad.in_view());
+    assert_eq!(rig.names(), ["a", "b"]);
+    assert!(rig.pad.field.is_empty(), "the collection starts unfiltered");
+    rig.settle();
+    let texts = rig.texts();
+    assert!(texts.contains(&"游戏".to_owned()) && texts.contains(&"搜索当前收纳".to_owned()));
+    // Its own 3 × 3 grid: clicking a member launches it.
+    let first = rig.pad.collection_layout.cell(0).center();
+    rig.click(first);
+    assert_eq!(rig.host.apps.calls, [AppCall::Launch(desk("a"), vec![])]);
+
+    let mut rig = Rig::new(&["x"], games(&["a"]));
+    rig.open();
+    let tile = rig.cell_center(1);
+    rig.click(tile);
+    rig.settle();
+    rig.key(Key::Escape);
+    assert!(!rig.pad.in_view() && rig.pad.is_open());
+    assert_eq!(rig.names(), ["x", "游戏"]);
+    rig.settle();
+    assert!(rig.pad.view.is_none(), "the view is gone once it shrank");
+}
+
+#[test]
+fn the_back_button_and_the_dim_space_leave_the_collection() {
+    let mut rig = Rig::new(&[], games(&["a"]));
+    rig.open();
+    let tile = rig.cell_center(0);
+    rig.click(tile);
+    rig.settle();
+    let back = rig.pad.collection_layout.back.center();
+    rig.click(back);
+    assert!(!rig.pad.in_view());
+    rig.settle();
+    let tile = rig.cell_center(0);
+    rig.click(tile);
+    rig.settle();
+    rig.click(Point::new(30.0, 300.0));
+    assert!(!rig.pad.in_view());
+}
+
+#[test]
+fn dragging_out_of_a_collection_takes_the_item_out() {
+    let mut rig = Rig::new(&[], games(&["a", "b"]));
+    rig.open();
+    let tile = rig.cell_center(0);
+    rig.click(tile);
+    rig.settle();
+    let from = rig.pad.collection_layout.cell(0).center();
+    rig.pointer(from, PointerEvent::Down(Button::Primary));
+    rig.pointer(Point::new(from.x + 10.0, from.y), PointerEvent::Move);
+    let outside = Point::new(40.0, 300.0);
+    rig.pointer(outside, PointerEvent::Move);
+    rig.pointer(outside, PointerEvent::Up(Button::Primary));
+    assert_eq!(rig.pad.shelf().collections[0].paths, [desk("b")]);
+    assert!(!rig.pad.in_view());
+    assert_eq!(rig.names(), ["a", "游戏"], "back in the grid");
+}
+
+#[test]
+fn item_menus_pin_reveal_and_take_out() {
+    let mut rig = Rig::new(&["a"], Shelf::default());
+    rig.pad.set_config(
+        &mut rig.host,
+        LaunchpadConfig {
+            pinned: vec![desk("a")],
+            ..LaunchpadConfig::default()
+        },
+        Shelf::default(),
+    );
+    rig.open();
+    let at = rig.cell_center(0);
+    rig.pointer(at, PointerEvent::Down(Button::Secondary));
+    assert_eq!(
+        menu_labels(&rig.host),
+        ["移除图标", "打开所在位置", "从启动台移除"]
+    );
+    rig.send(Event::Menu {
+        token: rig.host.menus[0].token,
+        item: Some(21),
+    });
+    assert_eq!(
+        rig.pad.take_requests(),
+        [LaunchpadRequest::Unpin(desk("a"))]
+    );
+    rig.pointer(at, PointerEvent::Down(Button::Secondary));
+    rig.send(Event::Menu {
+        token: rig.host.menus[1].token,
+        item: Some(22),
+    });
+    assert_eq!(rig.host.apps.calls, [AppCall::Reveal(desk("a"))]);
+    assert!(
+        !rig.pad.is_open(),
+        "showing it in Explorer closes the launchpad"
+    );
+}
+
+#[test]
+fn collection_tiles_rename_dock_and_delete() {
+    let mut rig = Rig::new(&["x"], games(&["a"]));
+    rig.open();
+    let tile = rig.cell_center(1);
+    rig.pointer(tile, PointerEvent::Down(Button::Secondary));
+    assert_eq!(
+        menu_labels(&rig.host),
+        ["添加到 Dock", "重命名", "删除收纳"]
+    );
+    let token = rig.host.menus[0].token;
+    rig.send(Event::Menu {
+        token,
+        item: Some(44),
+    });
+    assert_eq!(
+        rig.pad.take_requests(),
+        [LaunchpadRequest::DockCollection {
+            id: "g".into(),
+            on: true
+        }]
+    );
+    // Rename at the tile's label: typing replaces the selected title.
+    rig.pointer(tile, PointerEvent::Down(Button::Secondary));
+    rig.send(Event::Menu {
+        token,
+        item: Some(40),
+    });
+    rig.typed("工具");
+    assert!(rig.texts().contains(&"工具".to_owned()));
+    assert_eq!(
+        rig.names(),
+        ["x", "游戏"],
+        "typing does not search meanwhile"
+    );
+    rig.key(Key::Enter);
+    assert_eq!(rig.pad.shelf().collections[0].title, "工具");
+    assert_eq!(rig.pad.take_requests(), [LaunchpadRequest::ShelfChanged]);
+    // Delete: the member comes back to the grid.
+    rig.pointer(tile, PointerEvent::Down(Button::Secondary));
+    rig.send(Event::Menu {
+        token,
+        item: Some(41),
+    });
+    assert!(rig.pad.shelf().collections.is_empty());
+    assert_eq!(rig.names(), ["a", "x"]);
+    assert_eq!(
+        rig.pad.take_requests(),
+        [
+            LaunchpadRequest::ShelfChanged,
+            LaunchpadRequest::CollectionDeleted {
+                id: "g".into(),
+                members: vec![desk("a")]
+            }
+        ]
+    );
+}
+
+#[test]
+fn the_add_button_adds_files_or_a_new_collection() {
+    let mut rig = Rig::new(&["x"], Shelf::default());
+    rig.open();
+    let add = rig.pad.layout.add.center();
+    rig.click(add);
+    assert_eq!(
+        menu_labels(&rig.host),
+        ["添加文件…", "文件…", "文件夹…", "新建收纳"]
+    );
+    let token = rig.host.menus[0].token;
+    rig.send(Event::Menu {
+        token,
+        item: Some(31),
+    });
+    let (folders, title, pick) = rig.host.pickers[0].clone();
+    assert!(folders && title == "添加文件夹到启动台");
+    rig.focus(false);
+    assert!(
+        rig.pad.is_open(),
+        "the dialog takes the focus without closing"
+    );
+    rig.send(Event::Picked {
+        token: pick,
+        paths: vec!["D:\\Projects".into()],
+    });
+    assert_eq!(rig.pad.shelf().added, [PathBuf::from("D:\\Projects")]);
+
+    rig.click(add);
+    rig.send(Event::Menu {
+        token,
+        item: Some(46),
+    });
+    assert_eq!(rig.names()[0], "新建收纳", "first in the grid");
+    rig.typed("学习");
+    rig.key(Key::Enter);
+    assert_eq!(rig.pad.shelf().collections[0].title, "学习");
+}
+
+#[test]
+fn collection_tiles_keep_their_slots_while_an_item_is_dragged() {
+    let mut rig = Rig::new(&["a", "b", "c"], games(&[]));
+    rig.open();
+    assert_eq!(rig.names(), ["a", "b", "c", "游戏"]);
+    // Pin the tile in the middle by arranging it there first.
+    rig.pad.shelf.order = vec!["collection:g".into()];
+    rig.pad.refresh(&mut rig.host);
+    assert_eq!(rig.names(), ["游戏", "a", "b", "c"]);
+    let from = rig.cell_center(3);
+    let to = rig.cell_center(0);
+    rig.pointer(from, PointerEvent::Down(Button::Primary));
+    rig.pointer(Point::new(from.x - 20.0, from.y), PointerEvent::Move);
+    rig.pointer(Point::new(to.x, to.y + 60.0), PointerEvent::Move);
+    assert_eq!(rig.names()[0], "游戏", "the tile stays put");
 }

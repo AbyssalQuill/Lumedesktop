@@ -31,6 +31,7 @@ pub enum AppCall {
     Focus(WindowId),
     Minimize(WindowId),
     Close(WindowId),
+    Reveal(PathBuf),
 }
 
 #[derive(Debug)]
@@ -109,6 +110,10 @@ impl Apps for HeadlessApps {
     fn refresh_desktop(&mut self) {
         self.desktop_refreshes += 1;
     }
+
+    fn reveal(&mut self, path: &Path) {
+        self.calls.push(AppCall::Reveal(path.to_owned()));
+    }
 }
 
 /// A context menu a feature asked to show.
@@ -143,6 +148,8 @@ pub struct HeadlessHost {
     /// Where the IME was last pointed (`None`: off).
     pub text_input: Option<Rect>,
     pub clipboard: Option<String>,
+    /// File dialogs asked for: (folders, title, token).
+    pub pickers: Vec<(bool, String, u32)>,
     pub quit: bool,
     frame_requested: bool,
     next_surface: u32,
@@ -183,6 +190,7 @@ impl HeadlessHost {
             focused: None,
             text_input: None,
             clipboard: None,
+            pickers: Vec::new(),
             quit: false,
             frame_requested: false,
             next_surface: 1,
@@ -353,6 +361,10 @@ impl Host for HeadlessHost {
 
     fn shell(&mut self, command: ShellCommand) {
         self.shell.push(command);
+    }
+
+    fn pick_files(&mut self, _surface: SurfaceId, folders: bool, title: &str, token: u32) {
+        self.pickers.push((folders, title.to_owned(), token));
     }
 
     fn apps(&mut self) -> &mut dyn Apps {
