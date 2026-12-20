@@ -1,0 +1,23 @@
+[package]
+name = "lume-shell"
+description = "Lume's main process: wires the features together and runs them on Windows."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "lume"
+path = "src/main.rs"
+
+[dependencies]
+lume-config.workspace = true
+lume-dock.workspace = true
+lume-platform.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+lume-platform-windows.workspace = true
+
+[lints]
+workspace = true
