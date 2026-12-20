@@ -270,10 +270,11 @@ struct TaskbarCoreProcess::Impl {
             if (const auto failure = FailureOr(Error::None); taskbar::RequiresExplicitRetry(failure))
                 return failure;
             const bool serviceReady = report.valid && report.serviceReady;
+            const bool effectApplied = serviceReady && report.transparency.effectStatus == "applied";
             if (dialogFailure == Error::None &&
                 (reportedFailure == Error::None || (serviceReady && !taskbar::RequiresExplicitRetry(reportedFailure.load()))) &&
                 (diagnosticsFile.empty() || serviceReady) &&
-                CoreWindow(pid) && elapsed >= timings.readySettleMs) {
+                CoreWindow(pid) && (effectApplied || elapsed >= timings.readySettleMs)) {
                 ready = true; return Error::None;
             }
             if (elapsed >= timings.startTimeoutMs) {
@@ -329,7 +330,7 @@ struct TaskbarCoreProcess::Impl {
         // core fail on it; past the limit the core still starts and retries.
         for (const auto until = GetTickCount64() + timings.xamlWaitMs; !TaskbarXamlReady() && GetTickCount64() < until;) {
             if (!recovery && cancel) return Error::Cancelled;
-            Sleep(100);
+            Sleep(50);
         }
         if (!TaskbarXamlReady()) diag::Log("taskbar", "taskbar XAML not ready after wait; starting core anyway");
         TaskbarCoreLaunch launch;

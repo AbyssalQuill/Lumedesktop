@@ -206,7 +206,7 @@ struct DockSession::Impl {
     std::string lumePath;
     std::string collectionId;
     std::string popupId;
-    bool stopped = false, applying = false, ready = false, gameIdle = false;
+    bool stopped = false, applying = false, ready = false, gameIdle = false, deferControlCenterPrewarm = false;
     struct PendingMenu {
         UINT_PTR token;
         HWND owner;
@@ -405,6 +405,10 @@ struct DockSession::Impl {
         screens = ReadScreens();
         Load();
         BindLegacyScreen();
+        if (!options.verification && !options.preferencesPath.empty()) {
+            icons.ConfigureDiskCache(
+                std::filesystem::u8path(options.preferencesPath).parent_path() / L"dock-icon-cache.v1.bin");
+        }
     }
     LaunchpadPorts PopupPorts() {
         LaunchpadPorts p;
@@ -658,7 +662,24 @@ struct DockSession::Impl {
         default: break;
         }
         const auto& path = item.kind == dock::Kind::Lume ? lumePath : item.path;
-        return path.empty() ? nullptr : icons.Find(OrganizerWide(path));
+        if (path.empty()) return nullptr;
+        if (const auto bitmap = icons.Find(OrganizerWide(path))) return bitmap;
+        // Reuse the already-cached icon of a matching pinned shortcut while the
+        // running executable's own icon is being extracted asynchronously, so a
+        // newly opened app never flashes a blank placeholder box on the Dock.
+        if (item.kind == dock::Kind::Running || item.kind == dock::Kind::Window) {
+            const auto wanted = pathKey(path);
+            if (!wanted.empty()) {
+                for (const auto& candidate : items) {
+                    if (candidate.kind != dock::Kind::Pinned || candidate.path.empty()) continue;
+                    const bool matched = (!candidate.runningProgram.empty() && pathKey(candidate.runningProgram) == wanted) ||
+                                         (!candidate.target.empty() && pathKey(candidate.target) == wanted);
+                    if (!matched) continue;
+                    if (const auto fallback = icons.Find(OrganizerWide(candidate.path))) return fallback;
+                }
+            }
+        }
+        return nullptr;
     }
     void UpdateIcons() {
         if (!helper) return;
@@ -708,16 +729,14 @@ struct DockSession::Impl {
             OutputDebugStringW(L"Lume Dock icon cache update rejected\n");
     }
     void ResolveTargets() {
-        targets.clear();
-        for (const auto& path : prefs.pinned) targets.push_back(dock_sources::ShortcutTarget(path));
+        targets = dock_sources::ShortcutTargets(prefs.pinned);
         collectionTargets.clear();
         if (!prefs.animation) return;
         for (const auto& id : prefs.dockCollections) {
             const auto* group = dock::FindCollection(prefs, id);
             if (!group) continue;
             auto& programs = collectionTargets[id];
-            for (const auto& path : group->paths) {
-                auto target = dock_sources::ShortcutTarget(path);
+            for (auto& target : dock_sources::ShortcutTargets(group->paths)) {
                 const auto key = pathKey(target);
                 if ((key.size() >= 4 && key.compare(key.size() - 4, 4, ".exe") == 0) || DockShellLocation(OrganizerWide(target)))
                     programs.push_back(std::move(target));
@@ -785,7 +804,8 @@ struct DockSession::Impl {
             }
         }
         UpdateIcons();
-        if (prefs.controlCenter) controlCenter.Prewarm(instance, ActiveDock().Handle(), ControlCenterLook());
+        if (prefs.controlCenter && !deferControlCenterPrewarm)
+            controlCenter.Prewarm(instance, ActiveDock().Handle(), ControlCenterLook());
         if (inventoryChanged && !applying && notify) notify(State(), false);
         return true;
     }
@@ -1027,9 +1047,14 @@ struct DockSession::Impl {
         }
         if (self && message == WM_TIMER && w == PrepareTimer) {
             KillTimer(hwnd, PrepareTimer);
-            if (!self->gameIdle && self->Running() && self->prefs.launchpadEnabled) {
-                self->launchpad.Prepare(self->ActiveDock().ScreenBounds(), self->prefs.frosted, self->prefs.edge, self->prefs.transparent, self->prefs.acrylic);
-                self->UpdateIcons();
+            self->deferControlCenterPrewarm = false;
+            if (!self->gameIdle && self->Running()) {
+                if (self->prefs.controlCenter)
+                    self->controlCenter.Prewarm(self->instance, self->ActiveDock().Handle(), self->ControlCenterLook());
+                if (self->prefs.launchpadEnabled) {
+                    self->launchpad.Prepare(self->ActiveDock().ScreenBounds(), self->prefs.frosted, self->prefs.edge, self->prefs.transparent, self->prefs.acrylic);
+                    self->UpdateIcons();
+                }
             }
             return 0;
         }
@@ -1062,6 +1087,10 @@ struct DockSession::Impl {
             return false;
         }
         ready = true;
+        // On initial boot restore, defer Control Center WinRT radio prewarm to
+        // PrepareTimer (2.5s later) so it does not contend with first-frame UI.
+        // Clicking the Control Center button still creates it synchronously.
+        deferControlCenterPrewarm = restoring && !options.verification;
         if (!Refresh(true)) return false;
         if (value.launchpadEnabled) {
             launchpad.SetMaterial(value.frosted, value.transparent, value.acrylic);

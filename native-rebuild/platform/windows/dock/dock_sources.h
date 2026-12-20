@@ -14,6 +14,8 @@ bool IsWindowsSettings(const std::string& path);
 std::vector<std::string> DesktopPaths();
 // The program a shortcut starts, or the path itself for anything else.
 std::string ShortcutTarget(const std::string& path);
+// Batch variant reusing a single IShellLinkW/IPersistFile COM instance.
+std::vector<std::string> ShortcutTargets(const std::vector<std::string>& paths);
 // Programs with a taskbar-style window (visible, unowned, not a tool window,
 // not cloaked), excluding this process and Explorer's shell windows.
 std::vector<dock::RunningApp> RunningApps();

@@ -548,6 +548,7 @@ private:
     // foreground change: after Win+D's animation and on every click on the
     // desktop (any monitor). Widgets restack this often until it leaves.
     static constexpr UINT DesktopMs = 400;
+    static constexpr UINT FastSweepMs = 150, FastSweepCount = 24;
     static constexpr UINT SweepMs = 2000, SettleMs = 300, SweepCount = 30;
     static DWORD ShellProcess() {
         DWORD pid = 0;
@@ -560,11 +561,13 @@ private:
         hook_ = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_REORDER, nullptr, Event, hookProcess_, 0,
                                 WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     }
-    // Startup and Explorer restarts: restack periodically for one minute in
-    // case the desktop host appears without a visible top-level show event.
+    // Startup and Explorer restarts: poll quickly until Explorer's desktop host
+    // appears, then fall back to periodic restacks for ~1 minute.
     void Sweep() {
         sweeps_ = 0;
-        SetTimer(window_, SweepTimer, SweepMs, nullptr);
+        fastSweeps_ = 0;
+        fastPhase_ = true;
+        SetTimer(window_, SweepTimer, FastSweepMs, nullptr);
         RequestAll();
     }
     static void CALLBACK Event(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG child, DWORD, DWORD) {
@@ -639,9 +642,20 @@ private:
             KillTimer(window, SettleTimer); RequestAll(); return 0;
         }
         if (message == WM_TIMER && w == SweepTimer) {
-            if (const DWORD shellPid = ShellProcess(); shellPid && self->hookProcess_ != shellPid) self->Hook();
-            RequestAll();
-            if (++self->sweeps_ >= SweepCount) KillTimer(window, SweepTimer);
+            const DWORD shellPid = ShellProcess();
+            const bool hookedNewShell = shellPid && self->hookProcess_ != shellPid;
+            if (hookedNewShell) self->Hook();
+            RequestAll(hookedNewShell);
+            if (self->fastPhase_) {
+                const HWND host = Host();
+                const bool hostReady = host && HostsDesktopIcons(host);
+                if (++self->fastSweeps_ >= FastSweepCount || (hostReady && self->fastSweeps_ >= 4)) {
+                    self->fastPhase_ = false;
+                    SetTimer(window, SweepTimer, SweepMs, nullptr);
+                }
+            } else if (++self->sweeps_ >= SweepCount) {
+                KillTimer(window, SweepTimer);
+            }
             return 0;
         }
         return DefWindowProcW(window, message, w, l);
@@ -651,7 +665,8 @@ private:
     HWINEVENTHOOK hook_ = nullptr, foregroundHook_ = nullptr, locationHook_ = nullptr;
     DWORD hookProcess_ = 0;
     UINT taskbarCreated_ = 0;
-    unsigned sweeps_ = 0;
+    unsigned sweeps_ = 0, fastSweeps_ = 0;
+    bool fastPhase_ = false;
     bool policyPending_ = false, slowPolicy_ = false;
 };
 }  // namespace lume::platform::windows::desktop_level

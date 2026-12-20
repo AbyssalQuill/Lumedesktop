@@ -205,7 +205,14 @@ struct DesktopIconsRuntime::Impl {
     }
     void Refresh() {
         const auto now = GetTickCount64();
-        due = desktops.empty() ? now + 1000 : Never;
+        if (desktops.empty()) {
+            const ULONGLONG interval = emptyDesktopPolls < 30 ? 150 : 1000;
+            if (emptyDesktopPolls < 30) ++emptyDesktopPolls;
+            due = now + interval;
+        } else {
+            emptyDesktopPolls = 0;
+            due = Never;
+        }
         for (auto& desktop : desktops) {
             auto observation = ObserveDesktopIcons(desktop.target);
             if (!observation.available) { rescan = true; due = std::min(due, now + 1000); continue; }
@@ -424,7 +431,7 @@ struct DesktopIconsRuntime::Impl {
         if (!initial.enabled || !desktop_icons::Valid(initial) || !nextCallbacks.save || !discover) return false;
         preferences = initial; callbacks = std::move(nextCallbacks);
         error = rescanError = DesktopIconsError::None;
-        retryAfter = 0; due = rescanDue = Never; rescan = false;
+        retryAfter = 0; due = rescanDue = Never; rescan = false; emptyDesktopPolls = 0;
         inputCount = 0; clicks.Reset(); restoreOk = true;
         cancel = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -487,7 +494,7 @@ struct DesktopIconsRuntime::Impl {
     std::vector<HWINEVENTHOOK> hooks;
     HWND window = nullptr;
     UINT taskbarCreated = 0;
-    unsigned inputDevices = 0;
+    unsigned inputDevices = 0, emptyDesktopPolls = 0;
     bool running = false, rescan = false, restoreOk = true;
     DesktopIconsError error = DesktopIconsError::None;
     DesktopIconsError rescanError = DesktopIconsError::None;

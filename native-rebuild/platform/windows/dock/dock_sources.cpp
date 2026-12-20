@@ -276,33 +276,103 @@ std::vector<std::string> DesktopPaths() {
     return paths;
 }
 
+namespace {
+struct CachedShortcut {
+    std::uint64_t size = 0;
+    std::uint64_t mtime = 0;
+    std::string target;
+};
+bool ShortcutStamp(const std::wstring& wide, std::uint64_t& size, std::uint64_t& mtime) {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(wide.c_str(), GetFileExInfoStandard, &data)) return false;
+    size = (static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+    mtime = (static_cast<std::uint64_t>(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime;
+    return true;
+}
+std::string ResolveOneShortcut(const std::string& path, const std::wstring& wide,
+                               IShellLinkW* link, IPersistFile* file) {
+    std::string result = path;
+    wchar_t target[MAX_PATH * 4]{};
+    const bool loaded = SUCCEEDED(file->Load(wide.c_str(), STGM_READ));
+    if (loaded && SUCCEEDED(link->GetPath(target, ARRAYSIZE(target), nullptr, 0)) && target[0]) {
+        if (const auto normalized = organizer::NormalizeLocalPath(OrganizerUtf8(target))) result = *normalized;
+    } else if (loaded) {
+        PIDLIST_ABSOLUTE id = nullptr;
+        if (SUCCEEDED(link->GetIDList(&id)) && id) {
+            PWSTR parsing = nullptr;
+            if (SUCCEEDED(SHGetNameFromIDList(id, SIGDN_DESKTOPABSOLUTEPARSING, &parsing)) && parsing)
+                if (const auto* location = DockShellLocation(parsing)) result = OrganizerUtf8(location);
+            CoTaskMemFree(parsing);
+        }
+        CoTaskMemFree(id);
+    }
+    return result;
+}
+std::map<std::string, CachedShortcut>& ShortcutCache() {
+    static thread_local std::map<std::string, CachedShortcut> cache;
+    return cache;
+}
+}  // namespace
+
 std::string ShortcutTarget(const std::string& path) {
     const auto wide = OrganizerWide(path);
     if (!EndsWithLnk(wide)) return path;
-    IShellLinkW* link = nullptr;
+    std::uint64_t size = 0, mtime = 0;
+    const bool hasStamp = ShortcutStamp(wide, size, mtime);
+    auto& cache = ShortcutCache();
+    if (hasStamp) {
+        if (const auto it = cache.find(path); it != cache.end() && it->second.size == size && it->second.mtime == mtime)
+            return it->second.target;
+    }
+    ComPtr<IShellLinkW> link;
+    ComPtr<IPersistFile> file;
     std::string result = path;
-    if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) {
-        IPersistFile* file = nullptr;
-        if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file)))) {
-            wchar_t target[MAX_PATH * 4]{};
-            const bool loaded = SUCCEEDED(file->Load(wide.c_str(), STGM_READ));
-            if (loaded && SUCCEEDED(link->GetPath(target, ARRAYSIZE(target), nullptr, 0)) && target[0]) {
-                if (const auto normalized = organizer::NormalizeLocalPath(OrganizerUtf8(target))) result = *normalized;
-            } else if (loaded) {
-                PIDLIST_ABSOLUTE id = nullptr;
-                if (SUCCEEDED(link->GetIDList(&id)) && id) {
-                    PWSTR parsing = nullptr;
-                    if (SUCCEEDED(SHGetNameFromIDList(id, SIGDN_DESKTOPABSOLUTEPARSING, &parsing)) && parsing)
-                        if (const auto* location = DockShellLocation(parsing)) result = OrganizerUtf8(location);
-                    CoTaskMemFree(parsing);
-                }
-                CoTaskMemFree(id);
-            }
-            file->Release();
-        }
-        link->Release();
+    if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) &&
+        SUCCEEDED(link.As(&file))) {
+        result = ResolveOneShortcut(path, wide, link.Get(), file.Get());
+    }
+    if (hasStamp) {
+        if (cache.size() > 512) cache.clear();
+        cache[path] = {size, mtime, result};
     }
     return result;
+}
+
+std::vector<std::string> ShortcutTargets(const std::vector<std::string>& paths) {
+    std::vector<std::string> results;
+    results.reserve(paths.size());
+    ComPtr<IShellLinkW> link;
+    ComPtr<IPersistFile> file;
+    auto& cache = ShortcutCache();
+    for (const auto& path : paths) {
+        const auto wide = OrganizerWide(path);
+        if (!EndsWithLnk(wide)) {
+            results.push_back(path);
+            continue;
+        }
+        std::uint64_t size = 0, mtime = 0;
+        const bool hasStamp = ShortcutStamp(wide, size, mtime);
+        if (hasStamp) {
+            if (const auto it = cache.find(path); it != cache.end() && it->second.size == size && it->second.mtime == mtime) {
+                results.push_back(it->second.target);
+                continue;
+            }
+        }
+        if (!link) {
+            if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) ||
+                FAILED(link.As(&file))) {
+                link.Reset();
+                file.Reset();
+            }
+        }
+        std::string resolved = (link && file) ? ResolveOneShortcut(path, wide, link.Get(), file.Get()) : path;
+        if (hasStamp) {
+            if (cache.size() > 512) cache.clear();
+            cache[path] = {size, mtime, resolved};
+        }
+        results.push_back(std::move(resolved));
+    }
+    return results;
 }
 
 std::vector<dock::RunningApp> RunningApps() {
