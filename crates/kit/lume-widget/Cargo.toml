@@ -1,0 +1,16 @@
+[package]
+name = "lume-widget"
+description = "What every desktop widget shares: where it sits, dragging and resizing with snapping, the common menu, materials and added copies."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lume-geometry.workspace = true
+lume-platform.workspace = true
+lume-scene.workspace = true
+
+[lints]
+workspace = true

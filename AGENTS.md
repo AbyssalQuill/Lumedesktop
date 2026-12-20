@@ -37,6 +37,7 @@ cargo run -p lume-shell --release               # on Windows: run lume.exe
 | Exact behavior of the original launchpad | `docs/reference/original-launchpad.md` |
 | Known upstream bugs and requests | `docs/reference/upstream-issues.md` |
 | A crate's purpose and entry points | that crate's `README.md` |
+| Adding a desktop widget | `crates/kit/lume-widget/README.md`, then `lume-clock` as the example |
 
 ## Rules
 

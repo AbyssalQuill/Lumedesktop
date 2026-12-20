@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use crate::islands::Islands;
+use crate::widgets::Widgets;
 use lume_config::Loaded;
 use lume_control_center::{ControlCenter, ControlCenterConfig};
 use lume_dock::{Dock, DockConfig, DockRequest, PlateMaterial, Preferences, TaskbarChoice};
@@ -106,6 +107,7 @@ pub struct Shell {
     collections: Launchpad,
     control_center: ControlCenter,
     islands: Islands,
+    widgets: Widgets,
     wallpaper: Wallpaper,
     taskbar: TaskbarControl,
     /// The monitor a wallpaper is being picked for.
@@ -130,6 +132,7 @@ impl Shell {
             ),
             control_center: ControlCenter::new(ControlCenterConfig::default()),
             islands: Islands::new(data_dir),
+            widgets: Widgets::new(data_dir),
             wallpaper: Wallpaper::new(wallpaper_root(data_dir, &lume_exe)),
             wallpaper_for: None,
             taskbar: TaskbarControl::new(data_dir),
@@ -290,9 +293,11 @@ impl Shell {
             // A fully hidden taskbar has no look to change.
             t.enabled && t.transparent_taskbar && !fully,
         ];
+        let widgets = self.widgets.marks();
         for dock in &mut self.docks {
             dock.set_island(island);
             dock.set_taskbar(marks);
+            dock.set_widgets(widgets.clone());
         }
     }
 
@@ -454,6 +459,10 @@ impl Shell {
                         self.wallpaper.set(host, &id, None);
                     }
                 }
+                DockRequest::ToggleWidget(kind) => {
+                    self.widgets.toggle(host, kind);
+                    self.share_marks();
+                }
                 DockRequest::ToggleIsland => {
                     self.islands.toggle(host);
                     self.share_marks();
@@ -500,6 +509,7 @@ impl App for Shell {
             material: material(&self.prefs),
         });
         self.islands.start(host);
+        self.widgets.start(host);
         self.wallpaper.start(host);
         self.taskbar.start(host);
         self.arrange(host);
@@ -557,6 +567,9 @@ impl App for Shell {
         self.launchpad_requests(host, true);
         self.control_center.event(host, event);
         self.islands.event(host, event);
+        if self.widgets.event(host, event) {
+            self.share_marks();
+        }
         if *event == Event::Exit && self.prefs.enabled {
             let _ = lume_config::save(&self.prefs_path, &self.prefs);
         }
@@ -700,6 +713,63 @@ mod tests {
         );
         shell.handle(&mut host, 0, vec![DockRequest::HideOverlays]);
         assert!(!shell.control_center.is_open());
+    }
+
+    #[test]
+    fn the_dock_menu_switches_time_widgets_and_their_copies() {
+        let dir = temp("widgets");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut host = HeadlessHost::new();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+        assert_eq!(shell.docks[0].widget_marks(), [("时间".to_owned(), false)]);
+        shell.handle(&mut host, 0, vec![DockRequest::ToggleWidget(0)]);
+        assert_eq!(shell.docks[0].widget_marks(), [("时间".to_owned(), true)]);
+        let first = shell.widgets.clocks()[0].surface().unwrap();
+        // 新建时间 in the widget's own menu: a copy in slot 1, on.
+        shell.event(
+            &mut host,
+            &Event::Menu {
+                token: 0x0C00_0100,
+                item: Some(lume_widget::menu::CREATE),
+            },
+        );
+        assert_eq!(shell.widgets.clocks().len(), 2);
+        assert!(dir.join("ui-preferences.json.instance-1.json").is_file());
+        // The kind's switch pauses the copy and brings it back.
+        shell.handle(&mut host, 0, vec![DockRequest::ToggleWidget(0)]);
+        assert_eq!(shell.widgets.clocks().len(), 1);
+        assert!(!host.surfaces.contains_key(&first));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("ui-preferences.json.paused")).unwrap(),
+            "1\n"
+        );
+        shell.handle(&mut host, 0, vec![DockRequest::ToggleWidget(0)]);
+        assert_eq!(shell.widgets.clocks().len(), 2);
+        assert!(!dir.join("ui-preferences.json.paused").exists());
+        // 关闭组件 on the copy closes just that one; on the first, the kind
+        // shows as off in the dock.
+        shell.event(
+            &mut host,
+            &Event::Menu {
+                token: 0x0C00_0101,
+                item: Some(lume_widget::menu::CLOSE),
+            },
+        );
+        assert_eq!(shell.widgets.clocks().len(), 1);
+        shell.event(
+            &mut host,
+            &Event::Menu {
+                token: 0x0C00_0100,
+                item: Some(lume_widget::menu::CLOSE),
+            },
+        );
+        assert_eq!(shell.docks[0].widget_marks(), [("时间".to_owned(), false)]);
+        // A restart brings back only what is on: nothing.
+        let mut again = Shell::new(&dir, "lume.exe".into());
+        again.start(&mut host);
+        assert_eq!(again.widgets.clocks().len(), 1);
+        assert!(again.widgets.clocks()[0].surface().is_none());
     }
 
     #[test]

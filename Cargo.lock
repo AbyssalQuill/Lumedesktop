@@ -212,6 +212,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "lume-clock"
+version = "0.1.0"
+dependencies = [
+ "lume-config",
+ "lume-geometry",
+ "lume-platform",
+ "lume-scene",
+ "lume-widget",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lume-config"
 version = "0.1.0"
 dependencies = [
@@ -249,6 +262,7 @@ dependencies = [
 name = "lume-dock-preview"
 version = "0.1.0"
 dependencies = [
+ "lume-clock",
  "lume-control-center",
  "lume-dock",
  "lume-geometry",
@@ -259,6 +273,7 @@ dependencies = [
  "lume-platform",
  "lume-scene",
  "lume-shelf",
+ "lume-widget",
  "resvg",
 ]
 
@@ -364,6 +379,7 @@ dependencies = [
 name = "lume-shell"
 version = "0.1.0"
 dependencies = [
+ "lume-clock",
  "lume-config",
  "lume-control-center",
  "lume-dock",
@@ -375,6 +391,7 @@ dependencies = [
  "lume-scene",
  "lume-taskbar",
  "lume-wallpaper",
+ "lume-widget",
  "serde",
 ]
 
@@ -396,6 +413,15 @@ dependencies = [
  "lume-platform",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "lume-widget"
+version = "0.1.0"
+dependencies = [
+ "lume-geometry",
+ "lume-platform",
+ "lume-scene",
 ]
 
 [[package]]

@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+lume-clock.workspace = true
 lume-control-center.workspace = true
 lume-dock.workspace = true
 lume-icons.workspace = true
@@ -18,6 +19,7 @@ lume-shelf.workspace = true
 lume-platform.workspace = true
 lume-scene.workspace = true
 lume-geometry.workspace = true
+lume-widget.workspace = true
 resvg = "0.45"
 
 [lints]

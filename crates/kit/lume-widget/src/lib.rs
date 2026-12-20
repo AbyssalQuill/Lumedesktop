@@ -1,0 +1,75 @@
+//! What every desktop widget shares, so each widget crate keeps only its
+//! own drawing and settings:
+//!
+//! - [`place`]: the original saved positions in physical screen pixels;
+//!   converting them, and keeping a widget reachable when screens change.
+//! - [`snap`]: the original's snapping between widgets and to the work
+//!   area (`core/widget/snap_geometry.h`).
+//! - [`frame`]: dragging and resizing one widget, its resize cursors and
+//!   snap guides.
+//! - [`board`]: where the widgets are, so one can snap to another and
+//!   light its edge.
+//! - [`menu`]: the right-click items they have in common.
+//! - [`look`]: materials and corner radii.
+//! - [`instances`]: copies added with 新建 and their files.
+
+pub mod board;
+pub mod frame;
+pub mod instances;
+pub mod look;
+pub mod menu;
+pub mod place;
+pub mod snap;
+
+pub use board::Board;
+pub use frame::{Frame, Options, Outcome, Resize};
+pub use look::WidgetMaterial;
+
+/// Sides of a widget, as bits (the original's `widget_snap` flags).
+pub mod edges {
+    pub const LEFT: u8 = 1;
+    pub const RIGHT: u8 = 2;
+    pub const TOP: u8 = 4;
+    pub const BOTTOM: u8 = 8;
+}
+
+/// What a widget asks of the shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    /// 新建: another widget of this kind.
+    Create,
+    /// 打开设置: the settings page, at this widget.
+    OpenSettings,
+    /// 关闭组件: this one is off; the shell may drop it.
+    Closed,
+}
+
+/// One desktop widget, as the shell drives it: events in, requests out.
+/// Every widget gets the shared [`Board`] so drags can snap to the others.
+pub trait Widget: std::fmt::Debug {
+    /// Its key on the board.
+    fn key(&self) -> u32;
+    fn event(
+        &mut self,
+        host: &mut dyn lume_platform::Host,
+        board: &mut Board,
+        event: &lume_platform::Event,
+    );
+    /// Draws again (another widget lit or cleared an edge on it).
+    fn redraw(&mut self, host: &mut dyn lume_platform::Host, board: &Board);
+    fn take_requests(&mut self) -> Vec<Request>;
+}
+
+/// A widget the shell can keep several of (`instances`): opened from its
+/// file, or started fresh (on, at its defaults) in a new slot.
+pub trait Instance: Widget + Sized {
+    /// The widget saved at `path` (defaults when there is no file).
+    fn open(key: u32, path: &std::path::Path) -> Self;
+    /// A new widget at its defaults, switched on, saved at `path`.
+    fn fresh(key: u32, path: &std::path::Path) -> Self;
+    fn is_on(&self) -> bool;
+    /// Shows or hides it, and saves that.
+    fn switch(&mut self, host: &mut dyn lume_platform::Host, board: &mut Board, on: bool);
+    /// Shows it if it is on. Called once, after `open` or `fresh`.
+    fn start(&mut self, host: &mut dyn lume_platform::Host, board: &mut Board);
+}

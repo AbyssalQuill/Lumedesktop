@@ -444,3 +444,34 @@ menu lives with the features: today only 退出 Lume, the one way out of
 the shell that does not need the dock. 打开 Lume and 导出诊断报告 return
 with the settings window. This is Lume's own icon; mirroring other apps'
 icons stays dropped (D45).
+
+**D55. Widgets share one kit (`lume-widget`).** The original's widgets each
+carried their own window, drag, resize, snap and menu code around the
+shared `widget_ui` library. Here a widget crate keeps only its drawing and
+its settings; `lume-widget` holds the rest: positions saved in physical
+screen pixels and converted per monitor (`place`), keeping a widget
+grabbable when a screen goes, the original's snapping rules ported from
+`snap_geometry.h` (`snap`), the drag and resize gestures with resize
+cursors and the blue guides, partner widgets' edges lit through a shared
+`Board` instead of window messages (`frame`, `board`), the common menu
+items (`menu`), materials and corner radii (`look`) and the copies added
+with 新建 in the original's file names (`instances`). Widgets draw into the
+scene like every other surface, so the original's per-second software
+bitmap and `UpdateLayeredWindow` copy become one small scene a second.
+The platform gained what this needs: text in named faces with spacing,
+tabular figures and ink measurement (`Host::text_ink`; the clock's
+bundled faces load from `ui\assets\fonts` beside `lume.exe`, the
+original's layout), round line caps, pointer shapes and wall-clock time.
+
+**D56. The time widget.** `lume-clock` draws the original's ten faces
+(Welfare, Mond and Inside Dream from their Rainmeter skins, two strips,
+five cards) with its layout rules: text faces fitted into the strip by
+their ink and centred by it, seconds measured as zeros so nothing
+wanders, cards on a 170-unit square. Each face keeps its own profile in
+`ui-preferences.json`, read and written in the original's schema
+(including files from before profiles); copies are
+`ui-preferences.json.instance-<n>.json`, paused ones listed in `.paused`.
+The menu, 10 % strip steps, free card sizes (76–720), locking and the
+materials match the original; size, position and colour pickers wait for
+the settings page, where the original had moved them too. Until then the
+dock's 桌面组件 submenu switches the kind.

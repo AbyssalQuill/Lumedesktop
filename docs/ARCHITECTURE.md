@@ -32,7 +32,8 @@ lumedesktop/
    │  ├─ lume-platform-windows/   窗口、D2D 绘制、帧时钟、应用枚举、图标、菜单、热键   ✓
    │  └─ lume-webview/            WebView2 页面宿主和 JS 桥                           ○
    ├─ kit/                        组件共用的部件（依赖平台接口，不含 unsafe）
-   │  └─ lume-field/              单行输入框的编辑：光标、选区、输入法、剪贴板、撤销   ✓
+   │  ├─ lume-field/              单行输入框的编辑：光标、选区、输入法、剪贴板、撤销   ✓
+   │  └─ lume-widget/             小组件共用：位置换算、拖动吸附、缩放、参考线、菜单、副本 ✓
    └─ features/                   组件层：一个组件一个 crate，互相不直接依赖
       ├─ lume-dock/               Dock（核心、窗口预览、唤出、多屏、材质已完成）       ✱
       ├─ lume-launchpad/          启动台：搜索、分页、收纳、Dock 弹层、拖出              ✓
@@ -41,7 +42,8 @@ lumedesktop/
       ├─ lume-wallpaper/          壁纸：本地库、每屏选择；静图设为系统壁纸，视频用 mpv  ✓
       ├─ lume-taskbar/            任务栏：自动隐藏、完全隐藏、Win10 透明，崩溃可恢复    ✓
       ├─ lume-desktop/            桌面图标、收纳                                     ○
-      ├─ lume-widgets/            时钟、日历、黄历、倒计时、天气、番茄钟、待办、便签等  ○
+      ├─ lume-clock/              时间组件：十种表盘，每种一份位置和材质                ✓
+      ├─ lume-widgets/            日历、黄历、倒计时、天气、番茄钟、待办、便签等        ○
       └─ lume-radial/             径向菜单                                           ○
 ```
 
@@ -53,9 +55,9 @@ lumedesktop/
 ```
  进程层   lume-shell
             │ 组装、转发组件之间的请求
- 组件层   dock  launchpad  island  control-center  wallpaper  taskbar  desktop  widgets  radial
+ 组件层   dock  launchpad  island  control-center  wallpaper  taskbar  clock  desktop  widgets  radial
             │
- 部件层   lume-field（输入框）
+ 部件层   lume-field（输入框）   lume-widget（小组件框架）
             │ 只用下面的接口，不认识 Windows
  绘制层   lume-scene（画什么）   lume-material（材质）   lume-icons（图标）
             │
@@ -93,7 +95,9 @@ lume-shell.exe        主进程，所有组件都在这里
 | `lume-wallpaper` | `core/wallpaper/`、`platform/windows/wallpaper/`、`mpv_process_controller.*` |
 | `lume-taskbar` | `core/taskbar/`、`platform/windows/taskbar/` |
 | `lume-desktop` | `core/desktop_icons/`、`core/organizer/` 及对应 platform 目录 |
-| `lume-widgets` | `core/{clock,calendar,almanac,countdown,weather,pomodoro,todo,notes,...}` |
+| `lume-clock` | `core/clock/`、`platform/windows/clock/`、`apps/shell/clock_session.h` |
+| `lume-widget` | `platform/windows/widget_ui/`、`core/widget/snap_geometry.h`、`apps/shell/widget_instances.h` |
+| `lume-widgets` | `core/{calendar,almanac,countdown,weather,pomodoro,todo,notes,...}` |
 | `lume-material` | `platform/windows/material/` |
 | `lume-motion::genie` + `lume-platform-windows/src/genie.rs` | `platform/windows/minimize_animation/`（不再注入） |
 | `lume-config` | `core/settings/`、`platform/windows/local_settings_file_store.*` |

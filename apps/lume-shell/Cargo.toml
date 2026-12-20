@@ -12,6 +12,7 @@ name = "lume"
 path = "src/main.rs"
 
 [dependencies]
+lume-clock.workspace = true
 lume-config.workspace = true
 lume-control-center.workspace = true
 lume-dock.workspace = true
@@ -21,6 +22,7 @@ lume-launchpad.workspace = true
 lume-scene.workspace = true
 lume-taskbar.workspace = true
 lume-wallpaper.workspace = true
+lume-widget.workspace = true
 lume-platform.workspace = true
 serde.workspace = true
 

@@ -62,3 +62,8 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
    core) left out.
 10. Desktop icons, organizer and widgets (#4, #16, #18, #159, #163), settings
     pages through WebView2 (`lume-webview`).
+    - ✓ (compiles, not yet run) The widget kit (`lume-widget`, D55) and the
+      time widget (`lume-clock`, D56); Lume's own notification-area icon
+      (D54).
+    - Next: calendar and almanac, countdown, pomodoro, to-do, notes,
+      weather, performance, then desktop icons and the organizer.

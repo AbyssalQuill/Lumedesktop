@@ -30,6 +30,7 @@ fn main() {
     genie_frames(&out.join("genie"));
     control_center(&out);
     island(&out);
+    clocks(&out.join("clock-faces"));
     for (name, luminance, wallpaper) in [
         ("dark", 0.2, Color::rgb(0x2b, 0x3a, 0x4a)),
         ("light", 0.9, Color::rgb(0xe9, 0xed, 0xf2)),
@@ -483,6 +484,52 @@ fn island(out: &Path) {
     write(&out.join("island-notice"), island.scene(), wallpaper);
 }
 
+/// The ten time widget faces at 21:07:30 on a Sunday, two to a row.
+fn clocks(base: &Path) {
+    use lume_clock::{ClockPrefs, Style, draw};
+    use std::fmt::Write as _;
+    let mut host = HeadlessHost::new();
+    let time = lume_platform::LocalTime {
+        year: 2026,
+        month: 12,
+        day: 20,
+        hour: 21,
+        minute: 7,
+        second: 30,
+        millis: 0,
+    };
+    let (cell_w, cell_h) = (460.0, 250.0);
+    let faces = Style::menu();
+    let rows = faces.len().div_ceil(2);
+    let mut svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><rect width="{w}" height="{h}" fill="#33495e"/>"##,
+        w = cell_w * 2.0,
+        h = cell_h * rows as f32,
+    );
+    host.wall = time;
+    for (n, (style, label)) in faces.into_iter().enumerate() {
+        let prefs = ClockPrefs::default();
+        let mut look = prefs.profiles[style.index()];
+        // Alternate the panels so both kinds can be checked.
+        if n % 2 == 1 {
+            look.material = lume_widget::WidgetMaterial::None;
+        }
+        let drawn = draw::draw(&host, style, &look, &time, "北京", 1.0);
+        let inner = lume_scene::svg::to_svg(&drawn.scene, &lume_icons::inner, None);
+        let (x, y) = ((n % 2) as f32 * cell_w, (n / 2) as f32 * cell_h);
+        let _ = write!(
+            svg,
+            r##"<g transform="translate({},{})">{inner}</g><text x="{}" y="{}" font-size="13" fill="#ffffff" fill-opacity="0.6">{label}</text>"##,
+            x + (cell_w - drawn.size.width) / 2.0,
+            y + 12.0,
+            x + 14.0,
+            y + cell_h - 12.0,
+        );
+    }
+    svg.push_str("</svg>");
+    raster(base, &svg);
+}
+
 /// The genie (D42) as the compositor draws it: each frame's strips of a
 /// striped window, at a few points of its way into a dock icon.
 fn genie_frames(base: &Path) {
@@ -536,6 +583,9 @@ fn raster(base: &Path, svg: &str) {
     std::fs::write(base.with_extension("svg"), svg).expect("write svg");
     let mut options = resvg::usvg::Options::default();
     options.fontdb_mut().load_system_fonts();
+    // The clock's own faces, from the original's assets.
+    let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native-rebuild/ui/assets/fonts");
+    options.fontdb_mut().load_fonts_dir(fonts);
     let tree = resvg::usvg::Tree::from_str(svg, &options).expect("valid svg");
     let size = tree.size().to_int_size();
     let scale = 2.0;

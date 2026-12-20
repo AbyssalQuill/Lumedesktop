@@ -1,0 +1,184 @@
+//! The desktop widgets: every kind with its copies, and the board they
+//! snap on. Until the settings page exists, the dock's 桌面组件 submenu
+//! switches a kind on and off, like the original's component list.
+
+use std::path::{Path, PathBuf};
+
+use lume_clock::Clock;
+use lume_platform::{Event, Host};
+use lume_widget::{Board, Instance, Request, instances};
+
+/// One kind: the first widget at the kind's file, the copies added with
+/// 新建 at theirs (`instances`).
+#[derive(Debug)]
+struct Kind<W> {
+    label: &'static str,
+    base: PathBuf,
+    /// Board keys are `key_base + slot`.
+    key_base: u32,
+    items: Vec<(usize, W)>,
+    /// Copies the kind's switch took off; they come back with it.
+    paused: Vec<usize>,
+}
+
+impl<W: Instance> Kind<W> {
+    fn new(label: &'static str, base: PathBuf, key_base: u32) -> Self {
+        Self {
+            label,
+            base,
+            key_base,
+            items: Vec::new(),
+            paused: Vec::new(),
+        }
+    }
+
+    fn open(&self, slot: usize) -> W {
+        W::open(
+            self.key_base + slot as u32,
+            &instances::path(&self.base, slot),
+        )
+    }
+
+    fn start(&mut self, host: &mut dyn Host, board: &mut Board) {
+        self.paused = instances::paused(&self.base);
+        let mut items = vec![(0, self.open(0))];
+        for slot in instances::existing(&self.base) {
+            let w = self.open(slot);
+            // A closed copy's file waits for its slot to be reused.
+            if w.is_on() {
+                items.push((slot, w));
+            }
+        }
+        for (_, w) in &mut items {
+            w.start(host, board);
+        }
+        self.items = items;
+    }
+
+    fn is_on(&self) -> bool {
+        self.items.first().is_some_and(|(_, w)| w.is_on())
+    }
+
+    /// The kind's switch: off takes every copy off the desktop and
+    /// remembers them; on brings the first and those back.
+    fn toggle(&mut self, host: &mut dyn Host, board: &mut Board) {
+        if self.is_on() {
+            for (slot, w) in &mut self.items {
+                if w.is_on() {
+                    w.switch(host, board, false);
+                    if *slot > 0 {
+                        self.paused.push(*slot);
+                    }
+                }
+            }
+            self.items.truncate(1);
+        } else {
+            if let Some((_, first)) = self.items.first_mut() {
+                first.switch(host, board, true);
+            }
+            for slot in std::mem::take(&mut self.paused) {
+                let mut w = self.open(slot);
+                w.start(host, board);
+                w.switch(host, board, true);
+                self.items.push((slot, w));
+            }
+        }
+        self.paused.sort_unstable();
+        self.paused.dedup();
+        if let Err(e) = instances::save_paused(&self.base, &self.paused) {
+            eprintln!("[lume] {}: paused copies not saved: {e}", self.label);
+        }
+    }
+
+    fn create(&mut self, host: &mut dyn Host, board: &mut Board) {
+        let used: Vec<usize> = self.items.iter().map(|(s, _)| *s).collect();
+        let Some(slot) = instances::free(&used, &self.paused) else {
+            eprintln!("[lume] {}: no room for another", self.label);
+            return;
+        };
+        let mut w = W::fresh(
+            self.key_base + slot as u32,
+            &instances::path(&self.base, slot),
+        );
+        w.start(host, board);
+        self.items.push((slot, w));
+    }
+
+    fn event(&mut self, host: &mut dyn Host, board: &mut Board, event: &Event) {
+        let mut create = false;
+        let mut closed = Vec::new();
+        for (slot, w) in &mut self.items {
+            w.event(host, board, event);
+            for request in w.take_requests() {
+                match request {
+                    Request::Create => create = true,
+                    Request::Closed => closed.push(*slot),
+                    // The settings page is a later roadmap step.
+                    Request::OpenSettings => eprintln!("[lume] settings are not available yet"),
+                }
+            }
+        }
+        // A closed copy goes; the first stays, switched off.
+        self.items
+            .retain(|(slot, _)| *slot == 0 || !closed.contains(slot));
+        if create {
+            self.create(host, board);
+        }
+    }
+
+    fn redraw(&mut self, host: &mut dyn Host, board: &Board, keys: &[u32]) {
+        for (_, w) in &mut self.items {
+            if keys.contains(&w.key()) {
+                w.redraw(host, board);
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Widgets {
+    board: Board,
+    clocks: Kind<Clock>,
+}
+
+impl Widgets {
+    pub fn new(data_dir: &Path) -> Self {
+        Self {
+            board: Board::default(),
+            clocks: Kind::new("时间", data_dir.join("ui-preferences.json"), 0x100),
+        }
+    }
+
+    pub fn start(&mut self, host: &mut dyn Host) {
+        self.clocks.start(host, &mut self.board);
+    }
+
+    /// The dock menu's entries: each kind and whether it is on.
+    pub fn marks(&self) -> Vec<(String, bool)> {
+        vec![(self.clocks.label.to_owned(), self.clocks.is_on())]
+    }
+
+    /// The dock menu's switch for kind `index`.
+    pub fn toggle(&mut self, host: &mut dyn Host, index: usize) {
+        if index == 0 {
+            self.clocks.toggle(host, &mut self.board);
+        }
+    }
+
+    /// Returns `true` when a kind went on or off (a widget's own 关闭组件),
+    /// so the dock's check marks need updating.
+    pub fn event(&mut self, host: &mut dyn Host, event: &Event) -> bool {
+        let before = self.clocks.is_on();
+        self.clocks.event(host, &mut self.board, event);
+        let dirty = self.board.take_dirty();
+        if !dirty.is_empty() {
+            self.clocks.redraw(host, &self.board, &dirty);
+        }
+        before != self.clocks.is_on()
+    }
+
+    #[cfg(test)]
+    pub fn clocks(&self) -> Vec<&Clock> {
+        self.clocks.items.iter().map(|(_, c)| c).collect()
+    }
+}

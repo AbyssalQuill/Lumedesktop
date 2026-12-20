@@ -64,6 +64,9 @@ pub enum DockRequest {
     OpenSettings,
     /// Switch the dynamic island on or off.
     ToggleIsland,
+    /// Switch a kind of desktop widget on or off (its index in
+    /// [`Dock::set_widgets`]).
+    ToggleWidget(usize),
     /// Pick a picture or video as this dock's monitor's wallpaper.
     ChooseWallpaper,
     /// Put the system's own wallpaper back on this dock's monitor.
@@ -161,6 +164,8 @@ pub struct Dock {
     pub(crate) island: bool,
     /// Auto-hidden, fully hidden, transparent: the taskbar menu's marks.
     pub(crate) taskbar: [bool; 3],
+    /// The desktop widgets the menu offers, with whether each is on.
+    pub(crate) widgets: Vec<(String, bool)>,
     config: DockConfig,
     pub(crate) items: Vec<Item>,
     pub(crate) motion: Vec<ItemMotion>,
@@ -215,6 +220,7 @@ impl Dock {
         Self {
             island: false,
             taskbar: [false; 3],
+            widgets: Vec::new(),
             prefs: prefs.normalized(),
             config,
             items: Vec::new(),
@@ -290,6 +296,16 @@ impl Dock {
     /// Tells the dock how the taskbar is set (its menu shows it).
     pub fn set_taskbar(&mut self, marks: [bool; 3]) {
         self.taskbar = marks;
+    }
+
+    /// The desktop widgets the menu lists, and which are on.
+    pub fn set_widgets(&mut self, marks: Vec<(String, bool)>) {
+        self.widgets = marks;
+    }
+
+    /// What [`Dock::set_widgets`] last gave.
+    pub fn widget_marks(&self) -> &[(String, bool)] {
+        &self.widgets
     }
 
     /// Tells the dock whether the island is on (its menu shows it).

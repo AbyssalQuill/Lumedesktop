@@ -32,6 +32,7 @@ const WALLPAPER: u32 = 13;
 const SYSTEM_WALLPAPER: u32 = 14;
 const TASKBAR: u32 = 15; // + 0..=2
 const MATERIAL: u32 = 20; // + 0..=3
+const WIDGET: u32 = 40; // + the widget kind's index
 
 const MATERIALS: [(PlateMaterial, &str); 4] = [
     (PlateMaterial::LiquidGlass, "液态玻璃"),
@@ -75,6 +76,22 @@ impl Dock {
             label: "灵动岛".into(),
             checked: self.island,
         });
+        // And the desktop widgets, a kind at a time.
+        if !self.widgets.is_empty() {
+            out.push(MenuItem::Submenu {
+                label: "桌面组件".into(),
+                items: self
+                    .widgets
+                    .iter()
+                    .enumerate()
+                    .map(|(n, (label, checked))| MenuItem::Action {
+                        id: WIDGET + n as u32,
+                        label: label.clone(),
+                        checked: *checked,
+                    })
+                    .collect(),
+            });
+        }
         if !self.prefs.show_start_menu {
             out.push(action(ADD_START, "添加开始菜单"));
         }
@@ -223,6 +240,11 @@ impl Dock {
             }
             (ISLAND, ..) => {
                 self.requests.push(DockRequest::ToggleIsland);
+                changed = false;
+            }
+            (n, ..) if (WIDGET..WIDGET + self.widgets.len() as u32).contains(&n) => {
+                self.requests
+                    .push(DockRequest::ToggleWidget((n - WIDGET) as usize));
                 changed = false;
             }
             (RENAME_COLLECTION, Some(i), Some(item)) => {

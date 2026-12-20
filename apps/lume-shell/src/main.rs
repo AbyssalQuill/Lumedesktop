@@ -3,6 +3,7 @@
 
 mod islands;
 mod shell;
+mod widgets;
 
 #[cfg(windows)]
 fn main() {
