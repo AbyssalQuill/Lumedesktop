@@ -32,7 +32,11 @@ fn main() {
         let (mut dock, mut host) = sample(luminance);
         write(&out.join(format!("dock-{name}")), dock.scene(), wallpaper);
         hover(&mut dock, &mut host, "Mail");
-        write(&out.join(format!("dock-{name}-hover")), dock.scene(), wallpaper);
+        write(
+            &out.join(format!("dock-{name}-hover")),
+            dock.scene(),
+            wallpaper,
+        );
     }
     // The window gallery over a running app.
     let (mut dock, mut host) = sample(0.2);
@@ -43,7 +47,11 @@ fn main() {
     settle(&mut dock, &mut host);
     let (_, gallery) = host.surface("dock-preview").expect("gallery");
     let scene = gallery.scene.clone().expect("gallery scene");
-    write(&out.join("dock-gallery"), &scene, Color::rgb(0x2b, 0x3a, 0x4a));
+    write(
+        &out.join("dock-gallery"),
+        &scene,
+        Color::rgb(0x2b, 0x3a, 0x4a),
+    );
     println!("wrote previews to {}", out.display());
 }
 
@@ -91,7 +99,11 @@ fn sample(luminance: f32) -> (Dock, HeadlessHost) {
 }
 
 fn program(exe: &str, titles: &[&str], foreground: bool) -> Program {
-    let name = exe.rsplit('\\').next().unwrap_or(exe).trim_end_matches(".exe");
+    let name = exe
+        .rsplit('\\')
+        .next()
+        .unwrap_or(exe)
+        .trim_end_matches(".exe");
     Program {
         exe: exe.into(),
         name: name.into(),

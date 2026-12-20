@@ -47,12 +47,21 @@ use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGISurface};
 use windows_core::{Interface, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
+/// Material layers a surface prepared before its content is drawn.
+#[derive(Debug, Default)]
+pub struct Extras<'a> {
+    /// The surface's glass layer shows the glass backdrop.
+    pub glass_drawn: bool,
+    /// The painted acrylic pane for an acrylic backdrop.
+    pub acrylic: Option<&'a ID2D1Bitmap1>,
+}
+
 /// Shared graphics devices. Created once on the UI thread.
 pub struct Gfx {
     pub dcomp: IDCompositionDevice,
     d2d: ID2D1DeviceContext,
     _device: ID2D1Device,
-    _d3d: ID3D11Device,
+    pub d3d: ID3D11Device,
     dwrite: IDWriteFactory,
     brush: ID2D1SolidColorBrush,
     dashed: ID2D1StrokeStyle1,
@@ -152,7 +161,7 @@ impl Gfx {
             dcomp,
             d2d,
             _device: device,
-            _d3d: d3d,
+            d3d,
             dwrite,
             brush,
             dashed,
@@ -175,6 +184,16 @@ impl Gfx {
                 *c = ((u16::from(*c) * a + 127) / 255) as u8;
             }
         }
+        self.bitmap_premultiplied(width, height, bgra_straight)
+    }
+
+    /// Creates a bitmap from premultiplied BGRA pixels.
+    pub fn bitmap_premultiplied(
+        &self,
+        width: u32,
+        height: u32,
+        bgra: &[u8],
+    ) -> Result<ID2D1Bitmap1> {
         let props = D2D1_BITMAP_PROPERTIES1 {
             pixelFormat: D2D1_PIXEL_FORMAT {
                 format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -187,7 +206,7 @@ impl Gfx {
         unsafe {
             self.d2d.CreateBitmap(
                 D2D_SIZE_U { width, height },
-                Some(bgra_straight.as_ptr().cast()),
+                Some(bgra.as_ptr().cast()),
                 width * 4,
                 &props,
             )
@@ -252,10 +271,16 @@ impl Gfx {
 
     /// Draws `scene` into a DirectComposition surface. `scale` is physical
     /// pixels per scene unit.
-    pub fn draw(&mut self, target: &IDCompositionSurface, scene: &Scene, scale: f32) -> Result<()> {
+    pub fn draw(
+        &mut self,
+        target: &IDCompositionSurface,
+        scene: &Scene,
+        scale: f32,
+        extras: &Extras<'_>,
+    ) -> Result<()> {
         let mut offset = POINT::default();
         let surface: IDXGISurface = unsafe { target.BeginDraw(None, &mut offset)? };
-        let result = self.draw_into(&surface, offset, scene, scale);
+        let result = self.draw_into(&surface, offset, scene, scale, extras);
         unsafe { target.EndDraw()? };
         result
     }
@@ -266,6 +291,7 @@ impl Gfx {
         offset: POINT,
         scene: &Scene,
         scale: f32,
+        extras: &Extras<'_>,
     ) -> Result<()> {
         let props = D2D1_BITMAP_PROPERTIES1 {
             pixelFormat: D2D1_PIXEL_FORMAT {
@@ -293,7 +319,7 @@ impl Gfx {
         }
         let mut layers = 0;
         for op in scene.ops() {
-            self.op(op, scale, &mut layers);
+            self.op(op, scale, &mut layers, extras);
         }
         for _ in 0..layers {
             unsafe { dc.PopLayer() };
@@ -308,7 +334,7 @@ impl Gfx {
         &self.brush
     }
 
-    fn op(&mut self, op: &Op, scale: f32, layers: &mut usize) {
+    fn op(&mut self, op: &Op, scale: f32, layers: &mut usize, extras: &Extras<'_>) {
         let dc = self.d2d.clone();
         match op {
             Op::Backdrop {
@@ -316,11 +342,31 @@ impl Gfx {
                 radius,
                 material,
             } => {
-                // Glass materials come with `lume-material` (roadmap step 5).
-                // Until then: a light frosted fill for the glass shaders, the
-                // tint for acrylic, and the near-invisible body for none.
+                match material {
+                    // Drawn by the surface's glass layer.
+                    Material::LiquidGlass | Material::Frosted if extras.glass_drawn => return,
+                    Material::Acrylic(_) if extras.acrylic.is_some() => {
+                        if let Some(pane) = extras.acrylic {
+                            unsafe {
+                                dc.DrawBitmap(
+                                    pane,
+                                    Some(&rect(*r)),
+                                    1.0,
+                                    D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                                    None,
+                                    None,
+                                );
+                            }
+                        }
+                        return;
+                    }
+                    _ => {}
+                }
+                // Until the shaders and the wallpaper are ready: a light
+                // frosted fill for glass, the tint for acrylic, and the
+                // near-invisible body for none.
                 let (fill, edge) = match material {
-                    Material::LiquidGlass { .. } => (
+                    Material::LiquidGlass => (
                         Color::rgba(255, 255, 255, 40),
                         Some(Color::rgba(255, 255, 255, 80)),
                     ),

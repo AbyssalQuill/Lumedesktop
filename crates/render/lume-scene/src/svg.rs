@@ -41,13 +41,13 @@ pub fn to_svg(scene: &Scene, icons: IconSource<'_>, background: Option<Color>) -
                 material,
             } => {
                 let fill = match material {
-                    Material::LiquidGlass { .. } => Color::rgba(255, 255, 255, 46),
+                    Material::LiquidGlass => Color::rgba(255, 255, 255, 46),
                     Material::Frosted => Color::rgba(222, 232, 240, 110),
                     Material::Acrylic(a) => a.tint.with_alpha(a.opacity),
                     Material::None => Color::rgba(255, 255, 255, 1),
                 };
                 rect_el(&mut out, *rect, *radius, &fill_attr(fill));
-                if matches!(material, Material::LiquidGlass { .. } | Material::Frosted) {
+                if matches!(material, Material::LiquidGlass | Material::Frosted) {
                     rect_el(
                         &mut out,
                         *rect,

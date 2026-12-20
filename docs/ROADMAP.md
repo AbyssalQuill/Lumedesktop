@@ -17,9 +17,11 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
    memory, compare with the original side by side.
 5. ✓ (compiles, not yet run) Dock extras: window preview gallery (#57),
    summon shortcut over fullscreen apps (#139), one dock per monitor.
-5b. Liquid glass and frosted materials (`lume-material`, with fallbacks for
-   #3, #13, #20, #149); genie minimize without a global hook (#35, #44);
-   edge summon as an option (#127, #137).
+5b. ✓ (compiles, not yet run) Liquid glass, frosted and acrylic
+   (`lume-material`): the original shaders over the wallpaper, no screen
+   capture (#3, #13, #20, #65, #80, #149).
+5c. Genie minimize without a global hook (#35, #44); edge summon as an
+   option (#127, #137).
 6. Launchpad and collections popup.
 7. Control center and the notification-area integration (#41, #72, #135).
 8. Dynamic island (without remote messages; #45, #82, #87).

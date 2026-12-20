@@ -147,3 +147,38 @@ back to the primary until it returns.
 **D27. Docks do not trip over each other.** A menu's choice goes only to
 the dock that opened it, and a dock skips frames another dock asked for.
 
+
+## Materials
+
+**D28. Glass samples the wallpaper, not the screen.** The dock and the other
+desktop-layer surfaces sit directly on the wallpaper, so what is behind them
+is the wallpaper image, placed the way Windows places it (fill, fit, stretch,
+tile, center, span, background color). Lume reads it once per wallpaper
+change and keeps one mipmapped GPU texture per monitor. No Windows Graphics
+Capture, so none of its failures: missing capture permission (#3), the
+capture service switched off (#13, #14), Progman refusing capture on 23H2 and
+24H2 (#20, #80), Windows 10 without the capture APIs (#65), and endless
+retries with stalls (#149). Nothing is captured or retried per frame. What
+this gives up: desktop icons behind the plate are not refracted, and a
+summoned dock over windows shows glass over the wallpaper rather than over
+those windows.
+
+**D29. The original shaders, verbatim.** Liquid glass (the
+liquid-glass-studio port) and frosted glass are the original HLSL, with
+their constant buffer built byte for byte (`lume-material`, checked against
+the original C++ outline code). They compile with Windows' own `D3DCompile`
+on a worker the first time and are cached under `%LOCALAPPDATA%\Lume\cache`.
+Until both shaders and wallpaper are ready, or on hardware without shader
+model 5, the plate draws a flat stand-in. `lume-material/NOTICE` (MIT
+attributions) ships with binaries.
+
+**D30. Glass redraws only when its lens moves.** The liquid shader the dock
+uses never read the pointer, so the scene no longer carries a contact
+point; the glass layer is a separate composition visual under the icons and
+is redrawn only when the plate moves or resizes or the wallpaper changes.
+
+**D31. Acrylic is the original CPU pane.** Six blur levels of a ≤512 px
+wallpaper atlas, tint, still grain and top rim, painted at most 384 px long
+and stretched (`material/acrylic_background.cpp`). The same atlas gives the
+dock's glyph brightness, now with the real wallpaper placement instead of a
+stretched image.

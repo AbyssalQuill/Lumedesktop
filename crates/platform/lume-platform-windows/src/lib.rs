@@ -17,6 +17,7 @@ mod clock;
 mod drop;
 mod gfx;
 mod host;
+mod material;
 mod menus;
 mod monitors;
 mod programs;
@@ -222,7 +223,8 @@ pub fn run(app: Box<dyn App>) -> Result<(), PlatformError> {
     MEASURE.with(|m| *m.borrow_mut() = Some(std::ptr::from_mut(&mut host.gfx)));
     let hooks = install_hooks();
     workers.send(worker::Job::Programs);
-    workers.send(worker::Job::Backdrop);
+    workers.send(worker::Job::Shaders);
+    workers.send(worker::Job::Backdrop { full: true });
 
     let mut app = app;
     app.start(&mut host);
@@ -278,7 +280,7 @@ fn handle(rt: &mut Runtime, m: Msg) {
         Msg::App(e) => rt.app.event(&mut rt.host, &e),
         Msg::Worker => worker_results(rt),
         Msg::Programs => rt.host.apps.workers.send(worker::Job::Programs),
-        Msg::Backdrop => rt.host.apps.workers.send(worker::Job::Backdrop),
+        Msg::Backdrop => rt.host.request_backdrop(),
         Msg::Explorer => {
             rt.host.apps.invalidate();
             rt.app.event(&mut rt.host, &Event::AppsChanged);
@@ -320,9 +322,35 @@ fn worker_results(rt: &mut Runtime) {
                     apps_changed = true;
                 }
             }
-            Done::Backdrop(grids) => {
-                rt.host.backdrop = grids;
+            Done::Backdrop(wallpapers) => {
+                rt.host.backdrop_pending = false;
+                let device = rt.host.gfx.d3d.clone();
+                rt.host.materials.backdrops = wallpapers
+                    .into_iter()
+                    .map(|w| material::Backdrop {
+                        monitor: w.monitor,
+                        texture: w.full.and_then(|image| {
+                            material::upload(&device, &image)
+                                .map_err(|e| log(&format!("wallpaper texture failed: {e}")))
+                                .ok()
+                        }),
+                        atlas: w.atlas,
+                    })
+                    .collect();
+                rt.host.refresh_materials();
                 rt.app.event(&mut rt.host, &Event::BackdropChanged);
+            }
+            Done::Shaders(code) => {
+                let pipeline = code.and_then(|code| {
+                    material::Pipeline::new(&rt.host.gfx.d3d, &code).map_err(|e| e.to_string())
+                });
+                match pipeline {
+                    Ok(p) => {
+                        rt.host.materials.pipeline = Some(p);
+                        rt.host.refresh_materials();
+                    }
+                    Err(e) => log(&format!("glass unavailable, drawing a flat stand-in: {e}")),
+                }
             }
             Done::Recycled(ok) => rt.app.event(&mut rt.host, &Event::Recycled { ok }),
         }

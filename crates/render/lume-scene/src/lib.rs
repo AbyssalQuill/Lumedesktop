@@ -80,7 +80,7 @@ pub struct Acrylic {
     pub tint: Color,
     /// Tint opacity, 0..1.
     pub opacity: f32,
-    /// Blur radius in DIPs.
+    /// Blur strength, 0..100.
     pub blur: f32,
     /// Grain (noise) strength, 0..100.
     pub grain: f32,
@@ -101,10 +101,9 @@ impl Default for Acrylic {
 /// from what is behind the surface.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Material {
-    /// The liquid-glass shader. `contact` is the pointer position that bends
-    /// the highlight, or `None` to hold it still.
-    LiquidGlass { contact: Option<Point> },
-    /// The frosted variant of the glass shader (cool tint, no contact point).
+    /// The liquid-glass shader: refraction, glare and a soft shadow.
+    LiquidGlass,
+    /// The frosted glass shader (cool tint, wide blur).
     Frosted,
     /// Blurred wallpaper with tint and grain.
     Acrylic(Acrylic),

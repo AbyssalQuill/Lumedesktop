@@ -47,8 +47,7 @@ cargo run -p lume-shell --release               # on Windows: run lume.exe
    foundation). Features never depend on each other; they send requests the
    shell routes.
 3. **No `unsafe` outside platform backends.** The workspace forbids it;
-   only `lume-platform-windows`, `lume-material` and `lume-webview` may opt
-   out.
+   only `lume-platform-windows` and `lume-webview` may opt out.
 4. **Never block the UI thread.** Shell COM, window enumeration, icon
    extraction and file operations run on backend workers and surface as
    cached data plus an event.

@@ -73,12 +73,8 @@ impl Dock {
 
         let (drop, count) = self.drop_state();
         let quiet = self.drag.is_none() && drop.is_none();
-        let contact = self
-            .pointer
-            .filter(|_| self.hover && quiet)
-            .map(|p| f.point(p));
         let material = match self.prefs.material() {
-            PlateMaterial::LiquidGlass => Material::LiquidGlass { contact },
+            PlateMaterial::LiquidGlass => Material::LiquidGlass,
             PlateMaterial::Frosted => Material::Frosted,
             PlateMaterial::Acrylic => Material::Acrylic(Acrylic::default()),
             PlateMaterial::None => Material::None,

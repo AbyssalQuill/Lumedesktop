@@ -22,7 +22,12 @@ pub enum Job {
     Describe(PathBuf),
     Icon(PathBuf, u32),
     Programs,
-    Backdrop,
+    /// Read the wallpaper; `full` also keeps monitor-sized images for glass.
+    Backdrop {
+        full: bool,
+    },
+    /// Load or compile the glass shaders.
+    Shaders,
     Launch(PathBuf, Vec<PathBuf>),
     Recycle(Vec<PathBuf>),
 }
@@ -33,7 +38,8 @@ pub enum Done {
     /// Straight-alpha BGRA pixels, or `None` when the shell has no icon.
     Icon(PathBuf, u32, Option<(u32, u32, Vec<u8>)>),
     Programs(Vec<Program>, Vec<(u64, isize)>),
-    Backdrop(Vec<crate::backdrop::Grid>),
+    Backdrop(Vec<crate::backdrop::Wallpaper>),
+    Shaders(Result<crate::material::Bytecode, String>),
     Recycled(bool),
 }
 
@@ -95,7 +101,8 @@ fn run(rx: &Receiver<Job>, done: &Mutex<Vec<Done>>, notify: isize) {
                 let (list, windows) = programs.scan();
                 Some(Done::Programs(list, windows))
             }
-            Job::Backdrop => Some(Done::Backdrop(crate::backdrop::sample())),
+            Job::Backdrop { full } => Some(Done::Backdrop(crate::backdrop::sample(full))),
+            Job::Shaders => Some(Done::Shaders(crate::material::load_shaders())),
             Job::Launch(target, files) => {
                 crate::shell::launch(&target, &files);
                 None

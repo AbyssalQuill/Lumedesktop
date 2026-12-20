@@ -16,6 +16,7 @@ lume-motion = { path = "crates/foundation/lume-motion" }
 lume-platform = { path = "crates/platform/lume-platform" }
 lume-scene = { path = "crates/render/lume-scene" }
 lume-icons = { path = "crates/assets/lume-icons" }
+lume-material = { path = "crates/render/lume-material" }
 lume-config = { path = "crates/foundation/lume-config" }
 lume-dock = { path = "crates/features/lume-dock" }
 lume-platform-windows = { path = "crates/platform/lume-platform-windows" }

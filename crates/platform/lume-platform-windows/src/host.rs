@@ -22,9 +22,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::apps::WinApps;
-use crate::backdrop::Grid;
 use crate::clock::Clock;
 use crate::gfx::Gfx;
+use crate::material::Materials;
 use crate::monitors::{self, Display};
 use crate::surface::Surface;
 use crate::util::to_rect;
@@ -39,7 +39,9 @@ pub struct WinHost {
     pub apps: WinApps,
     pub clock: Clock,
     pub owner: HWND,
-    pub backdrop: Vec<Grid>,
+    pub materials: Materials,
+    /// A wallpaper read is under way.
+    pub backdrop_pending: bool,
     next_hotkey: u32,
     next_timer: usize,
     /// The low-level mouse hook while outside clicks are watched.
@@ -58,7 +60,8 @@ impl WinHost {
             apps,
             clock,
             owner,
-            backdrop: Vec::new(),
+            materials: Materials::default(),
+            backdrop_pending: false,
             next_hotkey: 1,
             next_timer: crate::FIRST_APP_TIMER,
             mouse_hook: None,
@@ -88,6 +91,28 @@ impl WinHost {
 
     fn physical(&self, r: Rect) -> (Rect, f32) {
         monitors::to_physical(&self.displays, r)
+    }
+
+    /// Reads the wallpaper again (it changed, or glass needs the full
+    /// images).
+    pub fn request_backdrop(&mut self) {
+        if !self.backdrop_pending {
+            self.backdrop_pending = true;
+            let full = self.materials.glass_in_use || self.materials.pipeline.is_none();
+            self.apps.workers.send(Job::Backdrop { full });
+        }
+    }
+
+    /// Redraws every surface's materials after the wallpaper or the
+    /// shaders changed.
+    pub fn refresh_materials(&mut self) {
+        self.materials.generation += 1;
+        let ids: Vec<SurfaceId> = self.surfaces.keys().copied().collect();
+        for id in ids {
+            if let Some(scene) = self.surfaces.get(&id).and_then(|s| s.last.clone()) {
+                self.present(id, &scene);
+            }
+        }
     }
 }
 
@@ -181,13 +206,16 @@ impl Host for WinHost {
             return;
         };
         let scale_changed = s.scene_scale != scene.scale;
-        if let Err(e) = s.present(&mut self.gfx, scene) {
+        if let Err(e) = s.present(&mut self.gfx, &mut self.materials, scene) {
             crate::log(&format!("present failed: {e}"));
         }
         if scale_changed {
             let hit = s.hit.clone();
             s.set_region(&hit);
             crate::register_windows(s, id);
+        }
+        if std::mem::take(&mut self.materials.missing_texture) {
+            self.request_backdrop();
         }
     }
 
@@ -207,10 +235,9 @@ impl Host for WinHost {
     fn backdrop_luminance(&self, rect: Rect) -> Option<f32> {
         let (physical, _) = self.physical(rect);
         let c = physical.center();
-        self.backdrop
-            .iter()
-            .find(|g| g.monitor.contains(c))
-            .and_then(|g| g.mean(physical))
+        self.materials
+            .backdrop_at(c.x, c.y)
+            .map(|b| b.atlas.luminance(physical))
     }
 
     fn set_timer(&mut self, seconds: f64) -> TimerId {

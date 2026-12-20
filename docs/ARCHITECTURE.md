@@ -25,14 +25,14 @@ lumedesktop/
    │  └─ lume-config/             设置读写、原子保存、兼容原版设置文件                  ✓
    ├─ render/
    │  ├─ lume-scene/              绘制指令表（与平台无关），可导出 SVG                 ✓
+   │  ├─ lume-material/           液态玻璃 / 磨砂着色器与常量、亚克力、壁纸摆放        ✓
    │  └─ lume-icons/              极简线条图标，只替换 Dock 的功能图标                  ✓
    ├─ platform/                   平台层：只有这里能调用 Win32
    │  ├─ lume-platform/           平台接口定义 + 无头实现（测试用）                    ✓
    │  ├─ lume-platform-windows/   窗口、D2D 绘制、帧时钟、应用枚举、图标、菜单、热键   ✓
-   │  ├─ lume-material/           液态玻璃 / 磨砂 / 亚克力材质（对应原版 LumeGlass）   ○
    │  └─ lume-webview/            WebView2 页面宿主和 JS 桥                           ○
    └─ features/                   组件层：一个组件一个 crate，互相不直接依赖
-      ├─ lume-dock/               Dock（核心、窗口预览、唤出、多屏已完成；材质待做）   ✱
+      ├─ lume-dock/               Dock（核心、窗口预览、唤出、多屏、材质已完成）       ✱
       ├─ lume-launchpad/          启动台                                             ○
       ├─ lume-island/             灵动岛：媒体、通知、提醒、工具                        ○
       ├─ lume-control-center/     控制中心                                           ○
@@ -54,9 +54,9 @@ lumedesktop/
             │ 组装、转发组件之间的请求
  组件层   dock  launchpad  island  control-center  tray  wallpaper  taskbar  desktop  widgets  radial
             │ 只用下面的接口，不认识 Windows
- 绘制层   lume-scene（画什么）   lume-icons（图标）
+ 绘制层   lume-scene（画什么）   lume-material（材质）   lume-icons（图标）
             │
- 平台层   lume-platform（接口）◀── 实现 ── lume-platform-windows · lume-material · lume-webview
+ 平台层   lume-platform（接口）◀── 实现 ── lume-platform-windows · lume-webview
             │                          （把 scene 真正画到屏幕上）
  地基层   lume-geometry   lume-motion   lume-config
 ```
@@ -64,7 +64,7 @@ lumedesktop/
 规则：
 
 - 地基层、绘制层、组件层和 `lume-platform` 都是 `#![forbid(unsafe_code)]`。
-  `unsafe` 只允许出现在 `lume-platform-windows`、`lume-material`、`lume-webview`。
+  `unsafe` 只允许出现在 `lume-platform-windows`、`lume-webview`。
 - 组件实现 `lume_platform::App`：收事件、改状态、产出一份 `Scene` 交给平台去画。
   所以组件逻辑能在 Linux 上用无头平台跑单元测试。
 - 动画只在有东西在动时请求下一帧，静止时零 CPU。
