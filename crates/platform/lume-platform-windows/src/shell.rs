@@ -13,16 +13,19 @@ use windows::Win32::Storage::FileSystem::{
     FILE_FLAGS_AND_ATTRIBUTES, GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM_READ,
+    CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IDataObject, IPersistFile, STGM_READ,
 };
+use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, IDropSource};
+use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    FOF_ALLOWUNDO, FOF_NOCONFIRMMKDIR, FOFX_RECYCLEONDELETE, FOLDERID_Desktop,
+    BHID_DataObject, FOF_ALLOWUNDO, FOF_NOCONFIRMMKDIR, FOFX_RECYCLEONDELETE, FOLDERID_Desktop,
     FOLDERID_PublicDesktop, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
     FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, FileOperation, IFileOpenDialog,
     IFileOperation, ILCreateFromPathW, ILFree, IShellItem, IShellItemImageFactory, IShellLinkW,
     KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHCreateItemFromParsingName,
-    SHELLEXECUTEINFOW, SHFILEINFOW, SHGFI_DISPLAYNAME, SHGetFileInfoW, SHGetKnownFolderPath,
-    SHGetNameFromIDList, SHOpenFolderAndSelectItems, SIGDN_DESKTOPABSOLUTEPARSING,
+    SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHELLEXECUTEINFOW, SHFILEINFOW,
+    SHGFI_DISPLAYNAME, SHGetFileInfoW, SHGetKnownFolderPath, SHGetNameFromIDList,
+    SHOpenFolderAndSelectItems, SHParseDisplayName, SIGDN_DESKTOPABSOLUTEPARSING,
     SIGDN_FILESYSPATH, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SLGP_RAWPATH, SLR_NO_UI, SLR_NOSEARCH,
     SLR_NOTRACK, ShellExecuteExW, ShellLink,
 };
@@ -355,6 +358,45 @@ pub fn pick(owner: HWND, folders: bool, title: &str) -> Vec<PathBuf> {
         }
     };
     run().unwrap_or_default()
+}
+
+/// A system drag of `paths` from `owner` (copy or link, so nothing is
+/// moved away from the desktop; `shell_drag.cpp:138`). Modal, like a menu.
+/// Returns whether something took the drop.
+pub fn drag_out(owner: HWND, paths: &[PathBuf]) -> bool {
+    let mut items: Vec<*mut ITEMIDLIST> = Vec::new();
+    for path in paths {
+        let mut item = std::ptr::null_mut();
+        let parsed = unsafe {
+            SHParseDisplayName(PCWSTR(wide_path(path).as_ptr()), None, &mut item, 0, None)
+        };
+        if parsed.is_ok() && !item.is_null() {
+            items.push(item);
+        }
+    }
+    let dropped = (|| -> windows_core::Result<bool> {
+        let list: Vec<*const ITEMIDLIST> = items.iter().map(|&p| p.cast_const()).collect();
+        if list.is_empty() {
+            return Ok(false);
+        }
+        unsafe {
+            let array = SHCreateShellItemArrayFromIDLists(&list)?;
+            let data: IDataObject = array.BindToHandler(None, &BHID_DataObject)?;
+            // No drop source of ours: the shell supplies the drag image.
+            let effect = SHDoDragDrop(
+                Some(owner),
+                &data,
+                None::<&IDropSource>,
+                DROPEFFECT_COPY | DROPEFFECT_LINK,
+            )?;
+            Ok(effect.0 != 0)
+        }
+    })()
+    .unwrap_or(false);
+    for item in items {
+        unsafe { CoTaskMemFree(Some(item.cast_const().cast())) };
+    }
+    dropped
 }
 
 fn known_folder(id: &windows_core::GUID) -> Option<PathBuf> {

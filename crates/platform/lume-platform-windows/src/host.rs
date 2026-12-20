@@ -403,6 +403,16 @@ impl Host for WinHost {
         crate::post(lume_platform::Event::Picked { token, paths });
     }
 
+    fn drag_out(&mut self, surface: SurfaceId, paths: &[PathBuf], token: u32) {
+        let owner = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.input)
+            .unwrap_or(self.owner);
+        let dropped = crate::shell::drag_out(owner, paths);
+        crate::post(lume_platform::Event::DraggedOut { token, dropped });
+    }
+
     fn apps(&mut self) -> &mut dyn Apps {
         &mut self.apps
     }

@@ -20,6 +20,7 @@ shell to save it.
 `Launchpad::popup` is the dock's collection popup: the same feature in a
 small panel next to the dock item (`toggle_collection`, `rename_in_popup`).
 
-Not here yet (ROADMAP 6d): dragging items out to the dock or the desktop.
+Dragging an item past the panel hands it to a system drag (D41), so the
+dock, a folder or the desktop takes it.
 
 ![launchpad](../../../docs/images/launchpad.png)

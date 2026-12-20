@@ -231,6 +231,11 @@ pub enum Event {
         token: u32,
         paths: Vec<PathBuf>,
     },
+    /// A [`Host::drag_out`] drag ended; `dropped` when something took it.
+    DraggedOut {
+        token: u32,
+        dropped: bool,
+    },
     /// A [`Host::recycle`] call finished.
     Recycled {
         ok: bool,
@@ -467,6 +472,11 @@ pub trait Host {
     /// Asks the user for files (or folders) with the system's open dialog,
     /// owned by `surface`. The answer arrives as [`Event::Picked`].
     fn pick_files(&mut self, surface: SurfaceId, folders: bool, title: &str, token: u32);
+    /// Starts a system drag of `paths` from `surface`, as if from Explorer:
+    /// the dock, folders, the desktop and other programs can take them,
+    /// as a copy or a shortcut, never a move. The outcome arrives as
+    /// [`Event::DraggedOut`].
+    fn drag_out(&mut self, surface: SurfaceId, paths: &[PathBuf], token: u32);
 
     fn apps(&mut self) -> &mut dyn Apps;
     /// Moves paths to the Recycle Bin in the background; the outcome arrives

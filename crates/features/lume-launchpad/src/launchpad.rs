@@ -214,6 +214,8 @@ pub struct Launchpad {
     pub(crate) hover: Hit,
     pub(crate) press: Option<(Hit, Point)>,
     pub(crate) drag: Option<Drag>,
+    /// An item handed to a system drag, and the collection it came from.
+    pub(crate) dragged_out: Option<(PathBuf, Option<String>)>,
     pub(crate) wheel: f32,
     pub(crate) view: Option<View>,
     pub(crate) rename: Option<Rename>,
@@ -283,6 +285,7 @@ impl Launchpad {
             hover: Hit::None,
             press: None,
             drag: None,
+            dragged_out: None,
             wheel: 0.0,
             view: None,
             rename: None,
@@ -495,7 +498,7 @@ impl Launchpad {
         self.animate(host);
     }
 
-    fn finish(&mut self, host: &mut dyn Host) {
+    pub(crate) fn finish(&mut self, host: &mut dyn Host) {
         self.phase = Phase::Closed;
         self.last_frame = None;
         self.view = None;
@@ -883,6 +886,9 @@ impl Launchpad {
             }
             Event::Picked { token, paths } if *token == crate::input::PICK_TOKEN => {
                 self.picked(host, paths);
+            }
+            Event::DraggedOut { token, dropped } if *token == crate::input::DRAG_TOKEN => {
+                self.dragged_out(host, *dropped);
             }
             Event::AppsChanged | Event::BackdropChanged if self.phase != Phase::Closed => {
                 self.refresh(host);

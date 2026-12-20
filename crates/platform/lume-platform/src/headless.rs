@@ -150,6 +150,8 @@ pub struct HeadlessHost {
     pub clipboard: Option<String>,
     /// File dialogs asked for: (folders, title, token).
     pub pickers: Vec<(bool, String, u32)>,
+    /// System drags started: (paths, token).
+    pub drags: Vec<(Vec<PathBuf>, u32)>,
     pub quit: bool,
     frame_requested: bool,
     next_surface: u32,
@@ -191,6 +193,7 @@ impl HeadlessHost {
             text_input: None,
             clipboard: None,
             pickers: Vec::new(),
+            drags: Vec::new(),
             quit: false,
             frame_requested: false,
             next_surface: 1,
@@ -365,6 +368,10 @@ impl Host for HeadlessHost {
 
     fn pick_files(&mut self, _surface: SurfaceId, folders: bool, title: &str, token: u32) {
         self.pickers.push((folders, title.to_owned(), token));
+    }
+
+    fn drag_out(&mut self, _surface: SurfaceId, paths: &[PathBuf], token: u32) {
+        self.drags.push((paths.to_vec(), token));
     }
 
     fn apps(&mut self) -> &mut dyn Apps {

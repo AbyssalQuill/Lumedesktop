@@ -17,6 +17,8 @@ use crate::layout::{LABEL_HEIGHT, LABEL_SIZE, Layout};
 
 pub(crate) const MENU_TOKEN: u32 = 0x1a;
 pub(crate) const PICK_TOKEN: u32 = 0x1b;
+/// A system drag out of the panel.
+pub(crate) const DRAG_TOKEN: u32 = 0x1c;
 /// The search text size (L:1494).
 pub(crate) const FIELD_TEXT: f32 = 14.0;
 const DRAG_THRESHOLD: f32 = 6.0;
@@ -798,6 +800,11 @@ impl Launchpad {
 
     fn drag_to(&mut self, host: &mut dyn Host, at: Point) {
         let layout = *self.current();
+        if !Rect::new(0.0, 0.0, layout.size.width, layout.size.height).contains(at)
+            && self.drag_out(host)
+        {
+            return;
+        }
         let grid = layout.grid;
         let page = self.page;
         let edge = if at.x < grid.x() + EDGE_BAND {
@@ -837,6 +844,41 @@ impl Launchpad {
         self.animate(host);
     }
 
+    /// The dragged item left the panel, in any direction: close and hand it
+    /// to a system drag, so the dock, a folder or the desktop can take it
+    /// as a shortcut or a copy (the original only let it out at the
+    /// bottom). Collections have no path and stay inside. Returns whether
+    /// the drag left.
+    fn drag_out(&mut self, host: &mut dyn Host) -> bool {
+        let Some(d) = &self.drag else { return false };
+        let Some(path) = self.entry(d.index).path().map(Path::to_owned) else {
+            return false;
+        };
+        let Some(surface) = self.surface else {
+            return false;
+        };
+        self.end_drag(host, false);
+        self.dragged_out = Some((path.clone(), self.collection_id()));
+        self.close(host);
+        self.finish(host);
+        host.drag_out(surface, &[path], DRAG_TOKEN);
+        true
+    }
+
+    /// The system drag ended. Taken somewhere from a collection, the item
+    /// leaves it, as when let go outside its grid.
+    pub(crate) fn dragged_out(&mut self, host: &mut dyn Host, dropped: bool) {
+        let Some((path, from)) = self.dragged_out.take() else {
+            return;
+        };
+        if let Some(id) = from.filter(|_| dropped)
+            && self.shelf.take_out(&id, &path)
+        {
+            self.requests.push(LaunchpadRequest::ShelfChanged);
+            self.refresh(host);
+        }
+    }
+
     pub(crate) fn end_drag(&mut self, host: &mut dyn Host, commit: bool) {
         let Some(d) = self.drag.clone() else { return };
         let order = self.order();
@@ -854,8 +896,8 @@ impl Launchpad {
             let path = self.entry(d.index).path().map(Path::to_owned);
             let view = self.collection_id();
             let changed = match (view, d.into.as_ref()) {
-                // Out of the popup's grid: dragging to the dock is a later
-                // step (ROADMAP 6c), so the item stays.
+                // Out of the popup's grid but still on it: it stays (past
+                // the edge it would have left as a system drag).
                 (Some(_), _) if self.compact && !self.current().grid.contains(d.at) => false,
                 // Let go outside the collection's grid: out of it (L:2466).
                 (Some(id), _) if !self.current().grid.contains(d.at) => {

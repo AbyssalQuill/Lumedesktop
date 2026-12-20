@@ -748,3 +748,67 @@ fn renaming_from_the_dock_edits_the_popup_title() {
     );
     assert_eq!(pad.shelf().collections[0].title, "常用");
 }
+
+#[test]
+fn items_dragged_past_the_panel_leave_as_a_system_drag() {
+    let mut rig = Rig::new(&["a", "b"], games(&["c", "d"]));
+    rig.open();
+    // A collection tile has no path, so it stays inside (the original
+    // handed its made-up key to the shell).
+    let tile = rig.cell_center(2);
+    rig.pointer(tile, PointerEvent::Down(Button::Primary));
+    rig.pointer(Point::new(tile.x + 20.0, tile.y), PointerEvent::Move);
+    rig.pointer(Point::new(tile.x, 700.0), PointerEvent::Move);
+    assert!(rig.host.drags.is_empty());
+    assert!(rig.pad.is_open());
+    rig.pointer(tile, PointerEvent::Up(Button::Primary));
+    rig.settle();
+    // An item leaves in any direction, here up, and the launchpad closes so
+    // the dock or the desktop under it can take it.
+    let from = rig.cell_center(0);
+    rig.pointer(from, PointerEvent::Down(Button::Primary));
+    rig.pointer(Point::new(from.x + 20.0, from.y), PointerEvent::Move);
+    rig.pointer(Point::new(from.x, -30.0), PointerEvent::Move);
+    assert_eq!(
+        rig.host.drags,
+        [(vec![desk("a")], crate::input::DRAG_TOKEN)]
+    );
+    assert!(!rig.pad.is_open());
+    assert!(rig.pad.drag.is_none());
+    rig.send(Event::DraggedOut {
+        token: crate::input::DRAG_TOKEN,
+        dropped: true,
+    });
+    assert!(rig.pad.take_requests().is_empty(), "the grid keeps it");
+}
+
+#[test]
+fn an_item_dropped_elsewhere_leaves_its_collection() {
+    let mut rig = Rig::new(&[], games(&["a", "b"]));
+    let out = |rig: &mut Rig| {
+        rig.open();
+        rig.click(rig.cell_center(0));
+        rig.settle();
+        let from = rig.pad.collection_layout.cell(0).center();
+        rig.pointer(from, PointerEvent::Down(Button::Primary));
+        rig.pointer(Point::new(from.x + 10.0, from.y), PointerEvent::Move);
+        rig.pointer(Point::new(from.x, 900.0), PointerEvent::Move);
+        assert!(!rig.pad.is_open());
+    };
+    // Nothing took it: it stays.
+    out(&mut rig);
+    rig.send(Event::DraggedOut {
+        token: crate::input::DRAG_TOKEN,
+        dropped: false,
+    });
+    assert_eq!(rig.pad.shelf().collections[0].paths, [desk("a"), desk("b")]);
+    assert!(rig.pad.take_requests().is_empty());
+    // Taken: it is out of the collection, as when let go off its grid.
+    out(&mut rig);
+    rig.send(Event::DraggedOut {
+        token: crate::input::DRAG_TOKEN,
+        dropped: true,
+    });
+    assert_eq!(rig.pad.shelf().collections[0].paths, [desk("b")]);
+    assert_eq!(rig.pad.take_requests(), [LaunchpadRequest::ShelfChanged]);
+}

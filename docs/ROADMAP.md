@@ -33,7 +33,8 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
    button's file and folder picker and new collections.
 6c. ✓ (compiles, not yet run) The dock's collection popup: the same
    feature, compact (D40), with rename from the dock's menu.
-6d. Dragging launchpad and popup items out to the dock or the desktop.
+6d. ✓ (compiles, not yet run) Dragging launchpad and popup items out to the
+   dock, a folder or the desktop, in any direction (D41).
 7. Control center and the notification-area integration (#41, #72, #135).
 8. Dynamic island (without remote messages; #45, #82, #87).
 9. Wallpaper (images, mpv video, lock-screen still; #31, #58, #61) and

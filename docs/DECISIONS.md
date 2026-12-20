@@ -242,5 +242,19 @@ a small panel (390 × 400) next to its dock item: one collection, its title
 on top, 3 × 3 pages, no search. Taking an item out of it, or pinning it,
 puts it first on the dock (`dock_model.cpp:900`). Dragging an item from the
 popup onto the dock needs a drag shared between two features and comes
-with ROADMAP 6d.
+with ROADMAP 6d (D41).
+
+**D41. An item dragged past the panel leaves as a system drag.** When a
+launchpad or popup item crosses the panel's edge, in any direction (the
+original only let it out at the bottom), the launchpad ends its own drag,
+closes at once and hands the path to `Host::drag_out`, a shell OLE drag
+offering copy or link and never move (`shell_drag.cpp:138`). So the dock
+takes it the way it takes any Explorer drop (a pin), and a folder or the
+desktop gets a shortcut or a copy; no drag state is shared between features.
+The outcome comes back as `Event::DraggedOut`; taken somewhere from a
+collection, the item leaves the collection, as when let go off its grid.
+Collection tiles have no path and stay inside, where the original passed its
+made-up collection key to the shell. Only one path is dragged, so the
+original's fallback to `CF_HDROP` for items from several folders is not
+needed yet.
 
