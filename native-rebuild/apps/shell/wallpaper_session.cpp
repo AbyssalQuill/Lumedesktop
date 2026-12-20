@@ -661,7 +661,11 @@ struct WallpaperSession::Impl {
         return result;
     }
     bool SetBalancedMode(bool enabled) {
-        auto settings=performanceSettings;
+        PerformanceSettings settings;
+        {
+            std::lock_guard<std::mutex> lock(queueMutex);
+            settings=performanceSettings;
+        }
         settings.fullscreenBehavior=enabled?"pause":"ignore";
         return SetPerformanceSettings(settings);
     }

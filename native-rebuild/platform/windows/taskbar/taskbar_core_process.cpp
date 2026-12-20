@@ -202,7 +202,9 @@ struct TaskbarCoreProcess::Impl {
     ~Impl() { Close(); }
     void StopGuard() {
         guardStop = true;
+        if (guardStopEvent) SetEvent(guardStopEvent);
         if (guard.joinable()) guard.join();
+        if (guardStopEvent) { CloseHandle(guardStopEvent); guardStopEvent = nullptr; }
         guardStop = false;
     }
     void StartGuard() {
@@ -210,9 +212,13 @@ struct TaskbarCoreProcess::Impl {
         const auto watched = pid;
         HANDLE copy = nullptr;
         if (!DuplicateHandle(GetCurrentProcess(), process, GetCurrentProcess(), &copy, SYNCHRONIZE, FALSE, 0)) return;
+        guardStopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!guardStopEvent) { CloseHandle(copy); return; }
+        HANDLE stopEvent = guardStopEvent;
         try {
-            guard = std::thread([this, watched, copy] {
-                while (!guardStop && WaitForSingleObject(copy, 500) == WAIT_TIMEOUT) {
+            guard = std::thread([this, watched, copy, stopEvent] {
+                HANDLE waitHandles[2]{copy, stopEvent};
+                while (!guardStop && WaitForMultipleObjects(2, waitHandles, FALSE, 500) == WAIT_TIMEOUT) {
                     if (api.readDialogFailure) {
                         const auto failure = api.readDialogFailure(watched);
                         if (failure != Error::None) {
@@ -223,7 +229,11 @@ struct TaskbarCoreProcess::Impl {
                 }
                 CloseHandle(copy);
             });
-        } catch (...) { CloseHandle(copy); }
+        } catch (...) {
+            CloseHandle(copy);
+            CloseHandle(guardStopEvent);
+            guardStopEvent = nullptr;
+        }
     }
     void Close() {
         StopGuard();
@@ -365,7 +375,7 @@ struct TaskbarCoreProcess::Impl {
         process = created.hProcess; pid = created.dwProcessId;
         const bool resumed = ResumeThread(created.hThread) != static_cast<DWORD>(-1);
         CloseHandle(created.hThread);
-        if (!resumed) { CloseHandle(job); job = nullptr; return Error::CoreStart; }
+        if (!resumed) { Close(); return Error::CoreStart; }
         launchedAt = GetTickCount64();
         diag::Log("taskbar", std::string("core started, pid ") + std::to_string(pid) + (recovery ? " (recovery)" : ""));
         StartGuard();
@@ -415,6 +425,7 @@ struct TaskbarCoreProcess::Impl {
     ULONGLONG launchedAt = 0;
     bool ready = false, closeRequested = false, recoveryRequired = false;
     std::thread guard;
+    HANDLE guardStopEvent = nullptr;
     std::atomic_bool guardStop{false};
     std::atomic<Error> reportedFailure{Error::None};
     // Separate from reportedFailure: a later heartbeat or Explorer reload must

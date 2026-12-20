@@ -198,7 +198,7 @@ inline HWND ApplicationCeiling(HWND host) {
         if (s.desktop && window == s.host) return FALSE;
         if (window == s.host || !IsWindowVisible(window) || IsIconic(window) || InDesktopLayer(window) ||
             window_layer::DesktopFamily(window) || window_layer::ShellDesktop(window) || NotificationSink(window) ||
-            (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST)) return TRUE;
+            (GetWindowLongPtrW(window, GWL_EXSTYLE) & (WS_EX_TOPMOST | WS_EX_TRANSPARENT))) return TRUE;
         DWORD cloak = 0; RECT bounds{};
         if (!GetWindowRect(window, &bounds) || IsRectEmpty(&bounds) ||
             (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloak, sizeof(cloak))) && cloak)) return TRUE;
@@ -513,7 +513,7 @@ public:
         window_layer::applicationCeiling=[] { return ApplicationCeiling(Host()); };
         window_layer::desktopForeground=[] { return DesktopForeground(Host()); };
         window_layer::Start(protectFullscreen);
-        SetTimer(window_, PolicyTimer, 250, nullptr);
+        SetTimer(window_, PolicyTimer, 500, nullptr);
         Hook();
         // A clicked widget is lifted above other windows. Once the user moves on
         // to anything else, it returns to the desktop layer; otherwise closing or
@@ -547,7 +547,7 @@ private:
     // While the desktop is in front, Explorer raises it again without a new
     // foreground change: after Win+D's animation and on every click on the
     // desktop (any monitor). Widgets restack this often until it leaves.
-    static constexpr UINT DesktopMs = 250;
+    static constexpr UINT DesktopMs = 400;
     static constexpr UINT SweepMs = 2000, SettleMs = 300, SweepCount = 30;
     static DWORD ShellProcess() {
         DWORD pid = 0;
@@ -622,7 +622,7 @@ private:
             window_layer::Refresh();
             if(self->slowPolicy_!=window_layer::balancedPolicyIdle) {
                 self->slowPolicy_=window_layer::balancedPolicyIdle;
-                SetTimer(window,PolicyTimer,self->slowPolicy_ ? 1500 : 250,nullptr);
+                SetTimer(window,PolicyTimer,self->slowPolicy_ ? 1500 : 500,nullptr);
             }
             return 0;
         }
@@ -639,7 +639,7 @@ private:
             KillTimer(window, SettleTimer); RequestAll(); return 0;
         }
         if (message == WM_TIMER && w == SweepTimer) {
-            if (!self->hookProcess_ && ShellProcess()) self->Hook();
+            if (const DWORD shellPid = ShellProcess(); shellPid && self->hookProcess_ != shellPid) self->Hook();
             RequestAll();
             if (++self->sweeps_ >= SweepCount) KillTimer(window, SweepTimer);
             return 0;

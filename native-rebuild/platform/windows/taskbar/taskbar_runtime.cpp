@@ -298,9 +298,22 @@ TaskbarRuntime::~TaskbarRuntime() = default;
 bool TaskbarRuntime::Apply(taskbar::Preferences p) { return impl_->Start(p); }
 bool TaskbarRuntime::Restore() {
     {
-        // No worker runs before the first Start, so this thread may use the controller.
-        std::lock_guard<std::mutex> lock(impl_->mutex);
-        if (impl_->controller && !impl_->status.worker) impl_->controller->RepairOrphans();
+        std::lock_guard<std::mutex> operation(impl_->operationMutex);
+        std::thread finished;
+        bool canRepair = false;
+        {
+            std::lock_guard<std::mutex> lock(impl_->mutex);
+            if (!impl_->stopped && impl_->controller && !impl_->status.worker) {
+                if (impl_->worker.joinable()) finished = std::move(impl_->worker);
+                canRepair = true;
+            }
+        }
+        if (finished.joinable()) finished.join();
+        if (canRepair) {
+            std::lock_guard<std::mutex> lock(impl_->mutex);
+            if (!impl_->stopped && impl_->controller && !impl_->status.worker)
+                impl_->controller->RepairOrphans();
+        }
     }
     return impl_->Start({});
 }

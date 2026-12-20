@@ -238,7 +238,23 @@ struct DesktopIconsRuntime::Impl {
             if (!GetCursorPos(&input.point)) return;
         } else return;
         input.time = static_cast<std::uint32_t>(GetMessageTime());
-        if (inputCount == inputs.size()) { inputCount = 0; clicks.Reset(); return; }
+        // High-polling-rate mice (500-1000 Hz) deliver dozens of pure moves
+        // between worker drains; coalesce consecutive moves instead of dropping
+        // the batch and resetting double-click tracking.
+        const bool pureMove = !input.keyboard && !input.leftDown && !input.action;
+        if (pureMove && inputCount > 0) {
+            auto& tail = inputs[inputCount - 1];
+            if (!tail.keyboard && !tail.leftDown && !tail.action) {
+                tail = input;
+                return;
+            }
+        }
+        if (inputCount == inputs.size()) {
+            if (pureMove) return;
+            inputCount = 0;
+            clicks.Reset();
+            return;
+        }
         inputs[inputCount++] = input;
     }
     void ProcessInputs() {
