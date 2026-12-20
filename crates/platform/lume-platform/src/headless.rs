@@ -103,6 +103,7 @@ pub struct HeadlessHost {
     /// Luminance reported for every rect.
     pub luminance: Option<f32>,
     pub hotkeys: Vec<Hotkey>,
+    pub quit: bool,
     frame_requested: bool,
     next_surface: u32,
 }
@@ -135,6 +136,7 @@ impl HeadlessHost {
             drop_effect: None,
             luminance: Some(0.25),
             hotkeys: Vec::new(),
+            quit: false,
             frame_requested: false,
             next_surface: 1,
         }
@@ -264,5 +266,9 @@ impl Host for HeadlessHost {
 
     fn recycle(&mut self, paths: &[PathBuf]) {
         self.recycled.extend_from_slice(paths);
+    }
+
+    fn quit(&mut self) {
+        self.quit = true;
     }
 }

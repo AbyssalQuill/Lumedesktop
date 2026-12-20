@@ -358,6 +358,9 @@ pub trait Host {
     /// Moves paths to the Recycle Bin in the background; the outcome arrives
     /// as [`Event::Recycled`].
     fn recycle(&mut self, paths: &[PathBuf]);
+
+    /// Ends the process after the current event ([`Event::Exit`] follows).
+    fn quit(&mut self);
 }
 
 /// A feature or the whole shell, driven by a platform backend.

@@ -1,0 +1,88 @@
+[package]
+name = "lume-platform-windows"
+description = "The Windows backend: surfaces on DirectComposition, Direct2D rendering, input, programs, shell integration."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lume-geometry.workspace = true
+lume-icons.workspace = true
+lume-motion.workspace = true
+lume-platform.workspace = true
+lume-scene.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+resvg = { version = "0.45", default-features = false }
+windows-core = "0.61"
+windows-numerics = "0.2"
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_DirectComposition",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# The backend calls Win32 and COM, so it is one of the three crates allowed
+# to use `unsafe` (see AGENTS.md). Every other workspace lint still applies.
+[lints.rust]
+unsafe_code = "allow"
+missing_debug_implementations = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+float_cmp = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+many_single_char_names = "allow"
+similar_names = "allow"
+too_many_lines = "allow"
+too_many_arguments = "allow"
+undocumented_unsafe_blocks = "allow"
+# Win32 calls take raw pointers everywhere; these lints only add noise here.
+borrow_as_ptr = "allow"
+ref_as_ptr = "allow"
+inline_always = "allow"
+doc_markdown = "allow"
+trivially_copy_pass_by_ref = "allow"
+# Paths are lower-cased before these checks.
+case_sensitive_file_extension_comparisons = "allow"
+# Win32 callbacks read best next to the call that uses them.
+items_after_statements = "allow"
+default_trait_access = "allow"
