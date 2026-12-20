@@ -69,6 +69,22 @@ pub enum Job {
     Toasts(Vec<lume_platform::NoticeSource>),
     /// Bring a program forward: its executables or app id, or a window.
     Activate(Vec<String>, Option<isize>),
+    /// Make a still the monitor's system wallpaper.
+    WallpaperStill {
+        identity: String,
+        path: PathBuf,
+        cover: bool,
+        physical: lume_geometry::Rect,
+        cache: PathBuf,
+    },
+    /// Put the system's own wallpaper back.
+    WallpaperRestore {
+        identity: String,
+        physical: lume_geometry::Rect,
+        cache: PathBuf,
+    },
+    /// One JSON line to a wallpaper player's pipe.
+    MpvCommand(String, String),
 }
 
 #[derive(Debug)]
@@ -89,6 +105,8 @@ pub enum Done {
     /// The media session's state; `None` when nothing plays.
     Media(Option<crate::media::Read>),
     Toasts(lume_platform::NoticeAccess, Vec<crate::notices::Toast>),
+    /// A still was set or the system's put back.
+    Wallpaper(String, Result<(), String>),
 }
 
 #[derive(Debug, Clone)]
@@ -133,7 +151,8 @@ impl Workers {
             | Job::Recycle(_)
             | Job::Reveal(_)
             | Job::Place { .. }
-            | Job::Activate(..) => &self.action,
+            | Job::Activate(..)
+            | Job::MpvCommand(..) => &self.action,
             Job::MediaWatch(_)
             | Job::MediaStart(_)
             | Job::MediaRead
@@ -241,6 +260,28 @@ fn run(rx: &Receiver<Job>, done: &Mutex<Vec<Done>>, notify: isize, mta: bool) {
             Job::Toasts(sources) => {
                 let (access, toasts) = listener.poll(&sources);
                 Some(Done::Toasts(access, toasts))
+            }
+            Job::WallpaperStill {
+                identity,
+                path,
+                cover,
+                physical,
+                cache,
+            } => {
+                let result = crate::wallpaper::set_still(&identity, &path, cover, physical, &cache);
+                Some(Done::Wallpaper(identity, result))
+            }
+            Job::WallpaperRestore {
+                identity,
+                physical,
+                cache,
+            } => {
+                let result = crate::wallpaper::restore(&identity, physical, &cache);
+                Some(Done::Wallpaper(identity, result))
+            }
+            Job::MpvCommand(pipe, line) => {
+                crate::wallpaper::mpv_command(&pipe, &line);
+                None
             }
             Job::Activate(apps, window) => {
                 crate::activate::app(&apps, window);

@@ -28,6 +28,8 @@ const DISABLE: u32 = 9;
 const RENAME_COLLECTION: u32 = 10;
 const DELETE_COLLECTION: u32 = 11;
 const ISLAND: u32 = 12;
+const WALLPAPER: u32 = 13;
+const SYSTEM_WALLPAPER: u32 = 14;
 const MATERIAL: u32 = 20; // + 0..=3
 
 const MATERIALS: [(PlateMaterial, &str); 4] = [
@@ -135,6 +137,10 @@ impl Dock {
             _ => {
                 let mut items = Vec::new();
                 self.common(&mut items, "材质设置");
+                // Until the settings page exists, wallpapers are set here.
+                items.push(action(WALLPAPER, "更换壁纸…"));
+                items.push(action(SYSTEM_WALLPAPER, "恢复系统壁纸"));
+                items.push(MenuItem::Separator);
                 items.push(action(SETTINGS, "打开设置"));
                 items.push(action(DISABLE, "关闭 Dock"));
                 Menu {
@@ -184,6 +190,14 @@ impl Dock {
                 changed = false;
             }
             (DISABLE, ..) => self.prefs.enabled = false,
+            (WALLPAPER, ..) => {
+                self.requests.push(DockRequest::ChooseWallpaper);
+                changed = false;
+            }
+            (SYSTEM_WALLPAPER, ..) => {
+                self.requests.push(DockRequest::ClearWallpaper);
+                changed = false;
+            }
             (ISLAND, ..) => {
                 self.requests.push(DockRequest::ToggleIsland);
                 changed = false;

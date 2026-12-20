@@ -6,7 +6,7 @@ What has been checked, and how. Updated with every milestone.
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | 132 tests pass (geometry, motion, config, shelf, scene, icons, material, dock, launchpad, control center, island, shell) |
+| `cargo test --workspace` | 138 tests pass (geometry, motion, config, shelf, scene, icons, material, dock, launchpad, control center, island, wallpaper, shell) |
 | `cargo clippy --workspace --all-targets` (pedantic) | clean |
 | `cargo clippy --workspace --target x86_64-pc-windows-msvc` | clean, including the Windows backend and `lume.exe` |
 | `lume-material` outline constants | equal to the original C++ (`studio-shape.h`, built with g++) for four lens sizes and DPIs |
@@ -54,6 +54,10 @@ every Win32/COM signature, but not behavior. Untested on a real machine:
   the toast listener's permission prompt and polling, `HSHELL_FLASH` from
   the shell hook, bringing a hidden QQ or WeChat window forward, and the
   path outline through Direct2D;
+- wallpapers: the desktop window search (`WorkerW` or raised `Progman`),
+  mpv embedding and its IPC pipe, the job object, stills through
+  `IDesktopWallpaper` and the JPEG frames, restoring the system's picture,
+  and the monitor ids against a real `QueryDisplayConfig`;
 - keyboard focus on the launchpad (`SetForegroundWindow` after a dock click
   or the hotkey), keys and text, the IME (composition window hidden,
   candidates under the caret), the clipboard, and the desktop folder scan.

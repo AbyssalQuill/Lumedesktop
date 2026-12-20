@@ -64,6 +64,10 @@ pub enum DockRequest {
     OpenSettings,
     /// Switch the dynamic island on or off.
     ToggleIsland,
+    /// Pick a picture or video as this dock's monitor's wallpaper.
+    ChooseWallpaper,
+    /// Put the system's own wallpaper back on this dock's monitor.
+    ClearWallpaper,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -282,6 +286,10 @@ impl Dock {
     }
 
     /// The monitor this dock sits on.
+    pub fn surface(&self) -> Option<SurfaceId> {
+        self.surface
+    }
+
     pub fn monitor(&self) -> Option<&Monitor> {
         self.monitor.as_ref()
     }

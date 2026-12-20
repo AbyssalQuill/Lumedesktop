@@ -388,3 +388,28 @@ else of its GDI name, with colliding ids falling back to the GDI name
 (`lume_platform::display_id`, checked against the C++ output). The first
 Windows backend used `\\.\DISPLAYn`, which Windows renumbers and which no
 saved `screenIdentity` or per-screen wallpaper matched.
+
+**D51. Stills are the system wallpaper; videos play behind the icons.**
+The library and per-screen choices stay in the original's files
+(`Wallpapers\library.json`, `Wallpapers\preferences.json`, screens by
+their D50 ids). Showing them is `lume_platform::Wallpapers`:
+* A still is fitted to the monitor over black on a worker, saved as a JPEG
+  under `cache\wallpaper\frames` and made that monitor's system wallpaper
+  with `IDesktopWallpaper`. Nothing of Lume's runs or draws for it, and the
+  lock screen, Win+D and an Explorer restart show the same picture, so no
+  system wallpaper flashes through on resume (#61). The system's own
+  picture is remembered before the first change and put back when Lume's
+  is cleared.
+* Video and animated pictures play in one `mpv` per monitor
+  (`wallpaper-runtime\mpv.exe`, as installed before), drawing into a child
+  window behind the icons (the `WorkerW`, or `Progman` under the icons'
+  view on builds that raised the desktop). Players belong to a job object,
+  so they end with Lume however it ends; each monitor's player is watched
+  on its own and restarted up to three times (#31, #58).
+* Pausing under fullscreen apps stays opt-in, and exclusive fullscreen
+  games and presentations now count even at another resolution (#42,
+  #123). Covering by maximized windows (#22) is not tracked yet.
+Gone with the downloads (D49): the official catalog, the encrypted media
+and the loopback media server that fed them to mpv. Their library records
+are kept but not played. Until the settings page exists, the dock's
+background menu has 更换壁纸… and 恢复系统壁纸.

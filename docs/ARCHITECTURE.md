@@ -38,7 +38,7 @@ lumedesktop/
       ├─ lume-launchpad/          启动台：搜索、分页、收纳、Dock 弹层、拖出              ✓
       ├─ lume-island/             灵动岛：媒体、通知（提醒和工具页在 8b）              ✓
       ├─ lume-control-center/     控制中心：开关、音量亮度、Wi-Fi 和蓝牙列表            ✓
-      ├─ lume-wallpaper/          壁纸：图片、视频（mpv）、锁屏静帧                    ○
+      ├─ lume-wallpaper/          壁纸：本地库、每屏选择；静图设为系统壁纸，视频用 mpv  ✓
       ├─ lume-taskbar/            任务栏透明（调用 TranslucentTB 核心）               ○
       ├─ lume-desktop/            桌面图标、收纳                                     ○
       ├─ lume-widgets/            时钟、日历、黄历、倒计时、天气、番茄钟、待办、便签等  ○

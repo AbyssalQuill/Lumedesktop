@@ -40,6 +40,7 @@ mod system;
 mod text_input;
 mod tray;
 mod util;
+mod wallpaper;
 mod wlan;
 mod wmi;
 mod worker;
@@ -101,6 +102,8 @@ enum Msg {
     NoticeTick,
     /// A window flashed on the taskbar.
     Flash(isize),
+    /// Look after the wallpaper players.
+    WallpaperCheck,
 }
 
 struct Runtime {
@@ -320,13 +323,18 @@ fn handle(rt: &mut Runtime, m: Msg) {
             }
         }
         Msg::Backdrop => rt.host.request_backdrop(),
+        Msg::WallpaperCheck => rt.host.wallpapers.check(),
         Msg::Explorer => {
+            let monitors: Vec<_> = rt.host.displays.iter().map(|d| d.info.clone()).collect();
+            rt.host.wallpapers.reattach(&monitors);
             rt.host.apps.invalidate();
             rt.host.apps.workers.send(worker::Job::Desktop);
             rt.app.event(&mut rt.host, &Event::AppsChanged);
         }
         Msg::Monitors => {
             rt.host.refresh_displays();
+            let monitors: Vec<_> = rt.host.displays.iter().map(|d| d.info.clone()).collect();
+            rt.host.wallpapers.reattach(&monitors);
             rt.host.restack();
             rt.app.event(&mut rt.host, &Event::MonitorsChanged);
         }
@@ -420,6 +428,9 @@ fn worker_results(rt: &mut Runtime) {
                     rt.app.event(&mut rt.host, &Event::MediaChanged);
                 }
             }
+            Done::Wallpaper(identity, result) => {
+                rt.host.wallpapers.still_done(&identity, result);
+            }
             Done::Toasts(access, toasts) => {
                 if rt.host.notices.toasts(access, toasts) {
                     rt.app.event(&mut rt.host, &Event::NoticesArrived);
@@ -459,6 +470,25 @@ fn fullscreen_changes(host: &mut WinHost) -> Vec<(MonitorId, bool)> {
                 .iter()
                 .find(|d| d.physical == r)
                 .map(|d| d.info.id);
+            // Exclusive fullscreen games and presentations can run at another
+            // resolution, so their window need not match the monitor
+            // (#42, #123): ask the shell, and take the monitor under it.
+            if covered.is_none() {
+                use windows::Win32::UI::Shell::{
+                    QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+                    SHQueryUserNotificationState,
+                };
+                let state = unsafe { SHQueryUserNotificationState() };
+                if matches!(state, Ok(s) if s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE)
+                {
+                    let c = r.center();
+                    covered = host
+                        .displays
+                        .iter()
+                        .find(|d| d.physical.contains(c))
+                        .map(|d| d.info.id);
+                }
+            }
         }
     }
     let mut changes = Vec::new();
@@ -571,6 +601,7 @@ unsafe extern "system" fn host_proc(
                 TIMER_FOREGROUND => queue(Msg::Foreground),
                 system::TIMER_SYSTEM => queue(Msg::SystemTick),
                 notices::TIMER_NOTICES => queue(Msg::NoticeTick),
+                wallpaper::TIMER_WALLPAPER => queue(Msg::WallpaperCheck),
                 mouse::TIMER_EDGE => {
                     if let Some(monitor) = mouse::rested() {
                         post(Event::EdgeTouched { monitor });

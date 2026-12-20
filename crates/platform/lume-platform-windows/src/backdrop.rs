@@ -111,7 +111,7 @@ pub fn sample(full: bool) -> Vec<Wallpaper> {
 }
 
 /// The wallpaper file placed on `monitor`, or `None` if it cannot be read.
-fn place(
+pub(crate) fn place(
     wic: &IWICImagingFactory,
     path: &str,
     fit: Fit,

@@ -85,6 +85,41 @@ impl Media for HeadlessMedia {
     }
 }
 
+/// Wallpapers shown, by monitor identity.
+#[derive(Debug, Default)]
+pub struct HeadlessWallpapers {
+    pub shown: BTreeMap<String, crate::WallpaperSpec>,
+}
+
+impl crate::Wallpapers for HeadlessWallpapers {
+    fn show(&mut self, monitor: &Monitor, spec: Option<crate::WallpaperSpec>) {
+        match spec {
+            Some(s) => {
+                self.shown.insert(monitor.identity.clone(), s);
+            }
+            None => {
+                self.shown.remove(&monitor.identity);
+            }
+        }
+    }
+
+    fn set_paused(&mut self, identity: &str, paused: bool) {
+        if let Some(s) = self.shown.get_mut(identity) {
+            s.paused = paused;
+        }
+    }
+
+    fn status(&self, identity: &str) -> crate::WallpaperStatus {
+        match self.shown.get(identity) {
+            Some(s) if s.paused && s.kind == crate::WallpaperKind::Moving => {
+                crate::WallpaperStatus::Paused
+            }
+            Some(_) => crate::WallpaperStatus::Showing,
+            None => crate::WallpaperStatus::Off,
+        }
+    }
+}
+
 /// Notices a test queues; opened tokens are recorded.
 #[derive(Debug, Default)]
 pub struct HeadlessNotices {
@@ -256,6 +291,7 @@ pub struct HeadlessHost {
     pub system: HeadlessSystem,
     pub media: HeadlessMedia,
     pub notices: HeadlessNotices,
+    pub wallpapers: HeadlessWallpapers,
     /// What [`Host::now`] answers; tests move it.
     pub clock: f64,
     pub quit: bool,
@@ -305,6 +341,7 @@ impl HeadlessHost {
             system: HeadlessSystem::default(),
             media: HeadlessMedia::default(),
             notices: HeadlessNotices::default(),
+            wallpapers: HeadlessWallpapers::default(),
             clock: 0.0,
             quit: false,
             frame_requested: false,
@@ -518,6 +555,10 @@ impl Host for HeadlessHost {
 
     fn now(&self) -> f64 {
         self.clock
+    }
+
+    fn wallpapers(&mut self) -> &mut dyn crate::Wallpapers {
+        &mut self.wallpapers
     }
 
     fn recycle(&mut self, paths: &[PathBuf]) {

@@ -336,6 +336,7 @@ dependencies = [
  "lume-platform",
  "lume-scene",
  "resvg",
+ "serde_json",
  "windows",
  "windows-collections",
  "windows-core",
@@ -372,7 +373,18 @@ dependencies = [
  "lume-platform",
  "lume-platform-windows",
  "lume-scene",
+ "lume-wallpaper",
  "serde",
+]
+
+[[package]]
+name = "lume-wallpaper"
+version = "0.1.0"
+dependencies = [
+ "lume-config",
+ "lume-platform",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

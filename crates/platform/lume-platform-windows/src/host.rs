@@ -49,6 +49,7 @@ pub struct WinHost {
     pub system: crate::system::WinSystem,
     pub media: crate::media::WinMedia,
     pub notices: crate::notices::WinNotices,
+    pub wallpapers: crate::wallpaper::WinWallpapers,
 }
 
 impl WinHost {
@@ -56,6 +57,7 @@ impl WinHost {
         let system = crate::system::WinSystem::new(apps.workers.clone(), owner);
         let media = crate::media::WinMedia::new(apps.workers.clone());
         let notices = crate::notices::WinNotices::new(apps.workers.clone(), owner);
+        let wallpapers = crate::wallpaper::WinWallpapers::new(apps.workers.clone(), owner);
         Self {
             gfx,
             displays: monitors::enumerate(),
@@ -73,6 +75,7 @@ impl WinHost {
             system,
             media,
             notices,
+            wallpapers,
         }
     }
 
@@ -464,6 +467,10 @@ impl Host for WinHost {
 
     fn now(&self) -> f64 {
         crate::util::now()
+    }
+
+    fn wallpapers(&mut self) -> &mut dyn lume_platform::Wallpapers {
+        &mut self.wallpapers
     }
 
     fn system(&mut self) -> &mut dyn lume_platform::System {

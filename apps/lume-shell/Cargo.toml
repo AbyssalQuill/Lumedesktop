@@ -19,6 +19,7 @@ lume-geometry.workspace = true
 lume-island.workspace = true
 lume-launchpad.workspace = true
 lume-scene.workspace = true
+lume-wallpaper.workspace = true
 lume-platform.workspace = true
 serde.workspace = true
 

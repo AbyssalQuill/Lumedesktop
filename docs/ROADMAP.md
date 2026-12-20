@@ -50,7 +50,12 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
 8b. Island reminders (to-dos, water, standing, sleep, off-work), the
    notice history and the clipboard and file-stash pages, with the widgets'
    data (step 10).
-9. Wallpaper (images, mpv video, lock-screen still; #31, #58, #61) and
-   taskbar (#1, #19, #73, #116).
+9. ✓ (compiles, not yet run) Wallpaper (`lume-wallpaper`, D51): the local
+   library and per-screen choices in the original's files, stills as the
+   system wallpaper (lock screen included, #61), videos in one mpv per
+   screen with independent recovery (#31, #58), fullscreen pausing that
+   sees exclusive games (#42, #123); monitors keep the original's ids
+   (D50).
+9b. Taskbar (#1, #19, #73, #116).
 10. Desktop icons, organizer and widgets (#4, #16, #18, #159, #163), settings
     pages through WebView2 (`lume-webview`).

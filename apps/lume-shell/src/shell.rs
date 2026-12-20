@@ -12,6 +12,10 @@ use lume_geometry::Rect;
 use lume_launchpad::{Anchor, Launchpad, LaunchpadConfig, LaunchpadRequest};
 use lume_platform::{App, Event, Host, HotkeyId, Monitor, MonitorId};
 use lume_scene::{Acrylic, Material};
+use lume_wallpaper::Wallpaper;
+
+/// Token for the wallpaper file picker.
+const WALLPAPER_PICK: u32 = 0x3A11;
 
 /// Where settings live: `%LOCALAPPDATA%\Lume`, the original's data root, so
 /// an existing install keeps its dock.
@@ -19,6 +23,16 @@ pub fn data_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .map_or_else(|| PathBuf::from("."), PathBuf::from)
         .join("Lume")
+}
+
+/// The original's wallpaper library: `Wallpapers` next to the program
+/// when an install keeps it there, else under the data folder.
+pub fn wallpaper_root(data_dir: &std::path::Path, lume_exe: &std::path::Path) -> PathBuf {
+    let beside = lume_exe.parent().map(|d| d.join("Wallpapers"));
+    match beside {
+        Some(dir) if dir.join("library.json").is_file() => dir,
+        _ => data_dir.join("Wallpapers"),
+    }
 }
 
 /// The monitors that get a dock (`screen`: −1 primary, 0 every monitor,
@@ -75,6 +89,9 @@ pub struct Shell {
     collections: Launchpad,
     control_center: ControlCenter,
     islands: Islands,
+    wallpaper: Wallpaper,
+    /// The monitor a wallpaper is being picked for.
+    wallpaper_for: Option<String>,
     summon: Option<HotkeyId>,
     prefs_path: PathBuf,
     lume_exe: PathBuf,
@@ -95,6 +112,8 @@ impl Shell {
             ),
             control_center: ControlCenter::new(ControlCenterConfig::default()),
             islands: Islands::new(data_dir),
+            wallpaper: Wallpaper::new(wallpaper_root(data_dir, &lume_exe)),
+            wallpaper_for: None,
             summon: None,
             prefs_path: data_dir.join("dock-preferences.json"),
             lume_exe,
@@ -361,6 +380,18 @@ impl Shell {
                     self.collections.close(host);
                     self.control_center.close(host);
                 }
+                DockRequest::ChooseWallpaper => {
+                    let dock = &self.docks[from];
+                    if let (Some(surface), Some(monitor)) = (dock.surface(), dock.monitor()) {
+                        self.wallpaper_for = Some(monitor.identity.clone());
+                        host.pick_files(surface, false, "选择壁纸（图片或视频）", WALLPAPER_PICK);
+                    }
+                }
+                DockRequest::ClearWallpaper => {
+                    if let Some(id) = self.docks[from].monitor().map(|m| m.identity.clone()) {
+                        self.wallpaper.set(host, &id, None);
+                    }
+                }
                 DockRequest::ToggleIsland => {
                     self.islands.toggle(host);
                     let on = self.islands.is_on();
@@ -408,6 +439,7 @@ impl App for Shell {
             material: material(&self.prefs),
         });
         self.islands.start(host);
+        self.wallpaper.start(host);
         self.arrange(host);
         self.register_summon(host);
     }
@@ -427,8 +459,17 @@ impl App for Shell {
                 return;
             }
             Event::MonitorsChanged => self.arrange(host),
+            Event::Picked { token, paths } if *token == WALLPAPER_PICK => {
+                if let (Some(id), Some(file)) = (self.wallpaper_for.take(), paths.first()) {
+                    if let Err(e) = self.wallpaper.import_and_set(host, &id, file) {
+                        eprintln!("[lume] wallpaper: {e}");
+                    }
+                }
+                return;
+            }
             _ => {}
         }
+        self.wallpaper.event(host, event);
         let mut n = 0;
         while n < self.docks.len() {
             self.docks[n].event(host, event);
@@ -635,6 +676,32 @@ mod tests {
         let display =
             std::fs::read_to_string(dir.join("dynamic-island-preferences-display.json")).unwrap();
         assert!(display.contains("考试"));
+    }
+
+    #[test]
+    fn the_dock_menu_sets_a_wallpaper_on_its_own_screen() {
+        let dir = temp("wallpaper");
+        std::fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("海浪.mp4");
+        std::fs::write(&video, b"mp4").unwrap();
+        let mut host = HeadlessHost::new();
+        let mut shell = Shell::new(&dir, dir.join("lume.exe"));
+        shell.start(&mut host);
+        shell.handle(&mut host, 0, vec![DockRequest::ChooseWallpaper]);
+        assert_eq!(host.pickers.len(), 1);
+        let token = host.pickers[0].2;
+        shell.event(
+            &mut host,
+            &Event::Picked {
+                token,
+                paths: vec![video],
+            },
+        );
+        let shown = &host.wallpapers.shown["headless-1"];
+        assert_eq!(shown.kind, lume_platform::WallpaperKind::Moving);
+        assert!(shown.path.starts_with(dir.join("Wallpapers").join("media")));
+        shell.handle(&mut host, 0, vec![DockRequest::ClearWallpaper]);
+        assert!(host.wallpapers.shown.is_empty());
     }
 
     #[test]

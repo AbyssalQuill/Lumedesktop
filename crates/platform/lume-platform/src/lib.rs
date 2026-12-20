@@ -17,6 +17,7 @@ pub mod display_id;
 pub mod headless;
 pub mod media;
 pub mod system;
+pub mod wallpaper;
 
 pub use media::{Media, MediaCommand, Notice, NoticeAccess, NoticeSource, Notices, NowPlaying};
 
@@ -24,6 +25,7 @@ pub use system::{
     Choice, Device, HotspotBlock, JoinStatus, Network, SettingsPage, Switch, System, SystemChange,
     SystemDetail, SystemState,
 };
+pub use wallpaper::{WallpaperKind, WallpaperSpec, WallpaperStatus, Wallpapers};
 
 use std::path::{Path, PathBuf};
 
@@ -258,6 +260,8 @@ pub enum Event {
     MediaChanged,
     /// Notices are waiting in [`Notices::take`].
     NoticesArrived,
+    /// A wallpaper's [`WallpaperStatus`] changed.
+    WallpaperChanged,
     /// A [`Host::recycle`] call finished.
     Recycled {
         ok: bool,
@@ -530,6 +534,8 @@ pub trait Host {
     fn media(&mut self) -> &mut dyn Media;
     /// Other programs' notifications.
     fn notices(&mut self) -> &mut dyn Notices;
+    /// Wallpapers behind the desktop icons.
+    fn wallpapers(&mut self) -> &mut dyn Wallpapers;
     /// Seconds on the clock that [`Event::Frame`] uses.
     fn now(&self) -> f64;
     /// Radios, sound, brightness and the rest of the control center's.
