@@ -17,6 +17,7 @@
 #![cfg(windows)]
 
 mod activate;
+mod app_icon;
 mod apps;
 mod backdrop;
 mod clock;
@@ -105,6 +106,8 @@ enum Msg {
     Flash(isize),
     /// Look after the wallpaper players.
     WallpaperCheck,
+    /// Lume's notification-area icon was clicked (the mouse message).
+    AppIcon(isize),
 }
 
 struct Runtime {
@@ -341,7 +344,9 @@ fn handle(rt: &mut Runtime, m: Msg) {
         }
         Msg::Backdrop => rt.host.request_backdrop(),
         Msg::WallpaperCheck => rt.host.wallpapers.check(),
+        Msg::AppIcon(mouse) => rt.host.app_icon.callback(LPARAM(mouse)),
         Msg::Explorer => {
+            rt.host.app_icon.add();
             rt.host.taskbar.reassert();
             let monitors: Vec<_> = rt.host.displays.iter().map(|d| d.info.clone()).collect();
             rt.host.wallpapers.reattach(&monitors);
@@ -630,6 +635,7 @@ unsafe extern "system" fn host_proc(
                 _ => {}
             }
         }
+        app_icon::WM_APP_ICON => queue(Msg::AppIcon(lparam.0)),
         WM_HOTKEY => post(Event::Hotkey(HotkeyId(wparam.0 as u32))),
         mouse::WM_OUTSIDE_CLICK => post(Event::OutsideClick),
         mouse::WM_EDGE => post(Event::EdgeTouched {

@@ -10,13 +10,29 @@ use lume_control_center::{ControlCenter, ControlCenterConfig};
 use lume_dock::{Dock, DockConfig, DockRequest, PlateMaterial, Preferences, TaskbarChoice};
 use lume_geometry::Rect;
 use lume_launchpad::{Anchor, Launchpad, LaunchpadConfig, LaunchpadRequest};
-use lume_platform::{App, Event, Host, HotkeyId, Monitor, MonitorId};
+use lume_platform::{App, Event, Host, HotkeyId, Menu, MenuItem, Monitor, MonitorId};
 use lume_scene::{Acrylic, Material};
 use lume_taskbar::{HideBehavior, TaskbarControl};
 use lume_wallpaper::Wallpaper;
 
 /// Token for the wallpaper file picker.
 const WALLPAPER_PICK: u32 = 0x3A11;
+/// Token for the notification-area icon's menu, and its one item.
+const APP_ICON: u32 = 0x1C0;
+const QUIT: u32 = 2;
+
+/// Lume's notification-area menu. The original's "打开 Lume" and
+/// "导出诊断报告" join it with the settings window (milestone 10).
+fn app_icon_menu() -> Menu {
+    Menu {
+        shell_item: None,
+        items: vec![MenuItem::Action {
+            id: QUIT,
+            label: "退出 Lume".into(),
+            checked: false,
+        }],
+    }
+}
 
 /// Where settings live: `%LOCALAPPDATA%\Lume`, the original's data root, so
 /// an existing install keeps its dock.
@@ -476,6 +492,7 @@ impl App for Shell {
             return;
         }
         self.prefs = prefs.normalized();
+        host.show_app_icon(&app_icon_menu(), APP_ICON);
         self.launchpad = Launchpad::new(launchpad_config(&self.prefs), self.prefs.shelf.clone());
         self.collections =
             Launchpad::popup(launchpad_config(&self.prefs), self.prefs.shelf.clone());
@@ -504,6 +521,15 @@ impl App for Shell {
                 return;
             }
             Event::MonitorsChanged => self.arrange(host),
+            Event::Menu {
+                token: APP_ICON,
+                item,
+            } => {
+                if *item == Some(QUIT) {
+                    host.quit();
+                }
+                return;
+            }
             Event::Picked { token, paths } if *token == WALLPAPER_PICK => {
                 if let (Some(id), Some(file)) = (self.wallpaper_for.take(), paths.first()) {
                     if let Err(e) = self.wallpaper.import_and_set(host, &id, file) {
@@ -748,6 +774,26 @@ mod tests {
         assert!(shown.path.starts_with(dir.join("Wallpapers").join("media")));
         shell.handle(&mut host, 0, vec![DockRequest::ClearWallpaper]);
         assert!(host.wallpapers.shown.is_empty());
+    }
+
+    #[test]
+    fn the_notification_area_icon_quits_lume() {
+        let dir = temp("app-icon");
+        let mut host = HeadlessHost::new();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+        let (menu, token) = host.app_icon.clone().expect("icon shown");
+        assert_eq!(menu, app_icon_menu());
+        shell.event(&mut host, &Event::Menu { token, item: None });
+        assert!(!host.quit);
+        shell.event(
+            &mut host,
+            &Event::Menu {
+                token,
+                item: Some(QUIT),
+            },
+        );
+        assert!(host.quit);
     }
 
     #[test]

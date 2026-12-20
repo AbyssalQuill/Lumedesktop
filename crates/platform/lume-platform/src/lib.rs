@@ -264,6 +264,8 @@ pub enum Event {
     NoticesArrived,
     /// A wallpaper's [`WallpaperStatus`] changed.
     WallpaperChanged,
+    /// Lume's notification-area icon was double-clicked.
+    AppIconOpened,
     /// A [`Host::recycle`] call finished.
     Recycled {
         ok: bool,
@@ -521,6 +523,11 @@ pub trait Host {
     /// Opens a context menu at `at` (scene units of `surface`). The choice
     /// arrives as [`Event::Menu`] with the same `token`.
     fn show_menu(&mut self, surface: SurfaceId, at: Point, menu: &Menu, token: u32);
+    /// Puts Lume's own icon in the notification area, tip "Lume". A right
+    /// click opens `menu` at the pointer, answered as [`Event::Menu`] with
+    /// `token`; a double click sends [`Event::AppIconOpened`]. Calling again
+    /// replaces the menu; the icon stays until the process ends.
+    fn show_app_icon(&mut self, menu: &Menu, token: u32);
     fn shell(&mut self, command: ShellCommand);
     /// Asks the user for files (or folders) with the system's open dialog,
     /// owned by `surface`. The answer arrives as [`Event::Picked`].

@@ -37,6 +37,7 @@ pub struct WinHost {
     next_surface: u32,
     pub apps: WinApps,
     pub clock: Clock,
+    pub app_icon: crate::app_icon::AppIcon,
     pub owner: HWND,
     pub materials: Materials,
     /// A wallpaper read is under way.
@@ -66,6 +67,7 @@ impl WinHost {
             next_surface: 1,
             apps,
             clock,
+            app_icon: crate::app_icon::AppIcon::new(owner),
             owner,
             materials: Materials::default(),
             backdrop_pending: false,
@@ -393,6 +395,10 @@ impl Host for WinHost {
         };
         let item = crate::menus::show(self.owner, pt, menu);
         crate::post(lume_platform::Event::Menu { token, item });
+    }
+
+    fn show_app_icon(&mut self, menu: &Menu, token: u32) {
+        self.app_icon.show(menu, token);
     }
 
     fn shell(&mut self, command: ShellCommand) {

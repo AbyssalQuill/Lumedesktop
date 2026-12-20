@@ -435,3 +435,12 @@ background menu has a 任务栏 submenu.
 **D53. One shell per session.** `lume.exe` takes the original's mutex
 (`Local\LumeNativeShell1021`) and quits quietly when it is held, so neither
 a second copy nor the C++ shell runs beside it with a second set of docks.
+
+**D54. Lume's own notification-area icon.** The shell shows the original's
+icon (`lume.ico`, read from the binary, no resource compiler) with tip
+"Lume" and the original's id and callback message, added again on
+`TaskbarCreated`. The platform shows the menu the shell gives it, so the
+menu lives with the features: today only 退出 Lume, the one way out of
+the shell that does not need the dock. 打开 Lume and 导出诊断报告 return
+with the settings window. This is Lume's own icon; mirroring other apps'
+icons stays dropped (D45).

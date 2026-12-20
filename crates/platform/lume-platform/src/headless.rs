@@ -296,6 +296,8 @@ pub struct HeadlessHost {
     pub surfaces: BTreeMap<SurfaceId, HeadlessSurface>,
     pub apps: HeadlessApps,
     pub menus: Vec<ShownMenu>,
+    /// The notification-area icon's menu and token, once shown.
+    pub app_icon: Option<(Menu, u32)>,
     pub shell: Vec<ShellCommand>,
     pub recycled: Vec<PathBuf>,
     pub drop_effect: Option<DropEffect>,
@@ -355,6 +357,7 @@ impl HeadlessHost {
             surfaces: BTreeMap::new(),
             apps: HeadlessApps::default(),
             menus: Vec::new(),
+            app_icon: None,
             shell: Vec::new(),
             recycled: Vec::new(),
             drop_effect: None,
@@ -560,6 +563,10 @@ impl Host for HeadlessHost {
 
     fn shell(&mut self, command: ShellCommand) {
         self.shell.push(command);
+    }
+
+    fn show_app_icon(&mut self, menu: &Menu, token: u32) {
+        self.app_icon = Some((menu.clone(), token));
     }
 
     fn pick_files(&mut self, _surface: SurfaceId, folders: bool, title: &str, token: u32) {

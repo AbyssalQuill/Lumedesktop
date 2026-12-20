@@ -12,6 +12,7 @@ The Windows backend: `run(app)` drives an `App` with real windows.
 | `mouse.rs` | the one low-level mouse hook, only while needed: outside clicks, the summon edge |
 | `media.rs` | the system media session on its own MTA worker: reads, covers, commands (D48) |
 | `notices.rs` | toasts through the notification listener, taskbar flashes, notice targets (D48) |
+| `app_icon.rs` | Lume's own notification-area icon and its menu (D54) |
 | `activate.rs` | bringing a notice's sender or the player forward, tray-hidden windows included |
 | `wallpaper.rs` | stills as the system wallpaper, mpv players behind the icons in a job object (D51) |
 | `taskbar.rs` | auto-hide, hiding the taskbar windows, the Windows 10 accent (D52) |
