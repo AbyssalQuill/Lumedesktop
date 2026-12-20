@@ -1,0 +1,16 @@
+[package]
+name = "lume-platform"
+description = "The contract between Lume's features and the operating system: surfaces, input, apps, tray, hotkeys."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lume-geometry.workspace = true
+lume-motion.workspace = true
+lume-scene.workspace = true
+
+[lints]
+workspace = true

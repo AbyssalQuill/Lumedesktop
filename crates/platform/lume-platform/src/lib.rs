@@ -1,0 +1,368 @@
+//! The platform contract.
+//!
+//! Features (dock, island, widgets…) are written against the traits in this
+//! crate and never call the OS directly. `lume-platform-windows` implements
+//! them with Win32 and Direct2D; [`headless`] implements them in memory for
+//! tests and previews.
+//!
+//! Lume targets Windows only. The abstraction exists to keep features
+//! testable and free of `unsafe`, not to port to other systems.
+//!
+//! Threading: everything here runs on one UI thread. Backends deliver
+//! [`Event`]s from their message loop. Slow work (shell COM, icon
+//! extraction, window enumeration) runs on backend worker threads and shows
+//! up as cached data plus a change event, so no call here may block.
+
+pub mod headless;
+
+use std::path::{Path, PathBuf};
+
+use lume_geometry::{Point, Rect, Scale};
+use lume_motion::Motion;
+use lume_scene::{ImageId, Scene};
+
+// ---- displays and surfaces ------------------------------------------------
+
+/// Identifies a monitor for as long as it stays connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct MonitorId(pub u64);
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Monitor {
+    pub id: MonitorId,
+    /// Stable across reconnects (device path); stored in settings.
+    pub identity: String,
+    /// Full bounds in virtual-desktop logical pixels.
+    pub bounds: Rect,
+    /// Bounds minus the taskbar and other app bars.
+    pub work_area: Rect,
+    pub scale: Scale,
+    pub primary: bool,
+}
+
+/// Identifies a surface created by [`Host::create_surface`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SurfaceId(pub u32);
+
+/// Where a surface sits in the z-order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Layer {
+    /// Wallpaper level (video wallpaper host).
+    Wallpaper,
+    /// Just under the lowest normal app window and above the desktop, so
+    /// windows cover it and fullscreen apps hide it (dock, widgets).
+    Desktop,
+    /// Topmost (summoned dock, island, popups, drag ghosts).
+    Overlay,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SurfaceSpec {
+    /// For diagnostics only.
+    pub name: &'static str,
+    pub layer: Layer,
+    /// Position and size in virtual-desktop logical pixels.
+    pub bounds: Rect,
+    /// Takes pointer input inside its hit region. `false` clicks through.
+    pub input: bool,
+    /// Accepts files dragged from Explorer.
+    pub accepts_drops: bool,
+}
+
+// ---- input ----------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Button {
+    Primary,
+    Secondary,
+    Middle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub win: bool,
+}
+
+/// Pointer input on a surface. Between `Down` and `Up` the backend captures
+/// the pointer, so `Move`s keep arriving outside the surface.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PointerEvent {
+    Move,
+    Down(Button),
+    Up(Button),
+    /// The pointer left the hit region.
+    Leave,
+    /// The gesture was cancelled (Esc during a drag, capture lost).
+    Cancel,
+    /// Wheel or touchpad scroll, in lines.
+    Scroll {
+        dx: f32,
+        dy: f32,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum DropEvent {
+    /// Files are being dragged over `position`. Answer with
+    /// [`Host::set_drop_effect`].
+    Over {
+        position: Point,
+        paths: Vec<PathBuf>,
+        modifiers: Modifiers,
+    },
+    Leave,
+    Drop {
+        position: Point,
+        paths: Vec<PathBuf>,
+        modifiers: Modifiers,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DropEffect {
+    None,
+    Copy,
+    Move,
+    Link,
+}
+
+/// Something the user or the system did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// `position` is in scene units of the surface (see [`Scene::scale`]).
+    Pointer {
+        surface: SurfaceId,
+        position: Point,
+        event: PointerEvent,
+        modifiers: Modifiers,
+    },
+    Drop {
+        surface: SurfaceId,
+        event: DropEvent,
+    },
+    /// A refresh of the display the requesting surface is on. Only delivered
+    /// after [`Host::request_frame`]. `time` is in seconds.
+    Frame {
+        time: f64,
+    },
+    MonitorsChanged,
+    /// The program list, a shortcut description or an icon changed.
+    AppsChanged,
+    /// Theme, animation or accessibility settings changed; re-read them.
+    SystemSettingsChanged,
+    /// What is behind Lume's surfaces changed (wallpaper, Win+D); re-sample
+    /// [`Host::backdrop_luminance`].
+    BackdropChanged,
+    /// A fullscreen app or game covers `monitor` (or stopped covering it).
+    Fullscreen {
+        monitor: MonitorId,
+        active: bool,
+    },
+    Hotkey(HotkeyId),
+    /// The choice from [`Host::show_menu`] with the same token; `None` means
+    /// the menu was dismissed.
+    Menu {
+        token: u32,
+        item: Option<u32>,
+    },
+    /// A [`Host::recycle`] call finished.
+    Recycled {
+        ok: bool,
+    },
+    /// The session is ending; save and release everything.
+    Exit,
+}
+
+// ---- programs -------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct WindowId(pub u64);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppWindow {
+    pub id: WindowId,
+    pub title: String,
+    pub minimized: bool,
+}
+
+/// A running program with taskbar windows, grouped by executable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Program {
+    /// Executable path (for packaged apps, the hosted app's executable).
+    pub exe: PathBuf,
+    /// File description, product name or file name.
+    pub name: String,
+    /// Front to back. Includes windows hidden to the notification area, so
+    /// clicking a pinned app finds a running instance instead of starting a
+    /// second one.
+    pub windows: Vec<AppWindow>,
+    /// One of `windows` is the foreground window.
+    pub foreground: bool,
+}
+
+/// What the shell knows about a launch target (a shortcut, an executable, a
+/// packaged app or a shell location).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetInfo {
+    pub name: String,
+    /// The executable a shortcut points to, when it has one.
+    pub exe: Option<PathBuf>,
+    /// The target is the Recycle Bin or a shortcut to it.
+    pub recycle_bin: bool,
+    /// The target itself may be moved to the Recycle Bin (a real local file,
+    /// not a system location).
+    pub recyclable: bool,
+    /// The target can open files passed to it.
+    pub opens_files: bool,
+}
+
+/// Starting, finding and controlling programs. Everything here answers from
+/// caches the backend keeps current off the UI thread.
+pub trait Apps {
+    /// Programs in first-seen order.
+    fn programs(&self) -> Vec<Program>;
+    /// `None` until the backend has resolved it ([`Event::AppsChanged`]).
+    fn describe(&self, target: &Path) -> Option<TargetInfo>;
+    /// The target's icon at `px` physical pixels; `None` until loaded.
+    fn icon(&mut self, target: &Path, px: u32) -> Option<ImageId>;
+    /// Starts the target, with `files` as arguments, in its own folder.
+    fn launch(&mut self, target: &Path, files: &[PathBuf]) -> Result<(), PlatformError>;
+    /// Restores and focuses the window, falling back through every method
+    /// Windows allows (elevated and hung windows included).
+    fn focus(&mut self, window: WindowId) -> Result<(), PlatformError>;
+    fn minimize(&mut self, window: WindowId);
+    /// Asks the window to close.
+    fn close(&mut self, window: WindowId);
+}
+
+// ---- menus, hotkeys, shell ------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MenuItem {
+    Action {
+        id: u32,
+        label: String,
+        checked: bool,
+    },
+    Submenu {
+        label: String,
+        items: Vec<MenuItem>,
+    },
+    Separator,
+}
+
+/// A context menu. With `shell_item`, Explorer's own menu for that path is
+/// shown and `items` follow it after a separator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Menu {
+    pub shell_item: Option<PathBuf>,
+    pub items: Vec<MenuItem>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct HotkeyId(pub u32);
+
+/// A keyboard shortcut, for example Win+Insert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Hotkey {
+    pub modifiers: Modifiers,
+    /// Virtual-key code.
+    pub key: u32,
+}
+
+/// Explorer features Lume opens but does not draw.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ShellCommand {
+    /// The Start menu (the Win key).
+    StartMenu,
+    /// The Start button's context menu (Win+X).
+    StartContextMenu,
+    /// The notification area's overflow flyout, placed next to `anchor`
+    /// (virtual-desktop logical pixels) on the side facing `toward`.
+    TrayOverflow { anchor: Rect, toward: Side },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Side {
+    Above,
+    Below,
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlatformError {
+    NotFound,
+    Denied,
+    Unsupported(&'static str),
+    Os { code: i32, context: &'static str },
+}
+
+impl std::fmt::Display for PlatformError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotFound => f.write_str("not found"),
+            Self::Denied => f.write_str("access denied"),
+            Self::Unsupported(what) => write!(f, "unsupported: {what}"),
+            Self::Os { code, context } => write!(f, "{context} failed (0x{code:08x})"),
+        }
+    }
+}
+
+impl std::error::Error for PlatformError {}
+
+// ---- the host -------------------------------------------------------------
+
+/// Everything a feature may ask of the system. One `Host` per process.
+pub trait Host {
+    fn monitors(&self) -> Vec<Monitor>;
+    /// The system "show animations" setting.
+    fn motion(&self) -> Motion;
+
+    fn create_surface(&mut self, spec: SurfaceSpec) -> Result<SurfaceId, PlatformError>;
+    fn destroy_surface(&mut self, id: SurfaceId);
+    fn set_bounds(&mut self, id: SurfaceId, bounds: Rect);
+    fn set_layer(&mut self, id: SurfaceId, layer: Layer);
+    /// Input is taken only inside these rects (scene units); the rest clicks
+    /// through.
+    fn set_hit_region(&mut self, id: SurfaceId, region: &[Rect]);
+    fn set_visible(&mut self, id: SurfaceId, visible: bool);
+    /// Replaces the surface's content. Backends skip a scene equal to the
+    /// last one presented.
+    fn present(&mut self, id: SurfaceId, scene: &Scene);
+    fn set_drop_effect(&mut self, id: SurfaceId, effect: DropEffect);
+
+    /// Asks for one [`Event::Frame`] at the next refresh of `surface`'s
+    /// display. Features ask only while something moves, so an idle shell
+    /// draws nothing and wakes for nothing.
+    fn request_frame(&mut self, surface: SurfaceId);
+
+    /// Width of `text` in DIPs at `size`, in the UI font.
+    fn measure_text(&self, text: &str, size: f32) -> f32;
+    /// Average luminance (0 black … 1 white) of what is behind `rect`
+    /// (virtual-desktop logical pixels), ignoring Lume's own surfaces.
+    fn backdrop_luminance(&self, rect: Rect) -> Option<f32>;
+
+    fn register_hotkey(&mut self, hotkey: Hotkey) -> Result<HotkeyId, PlatformError>;
+    fn unregister_hotkey(&mut self, id: HotkeyId);
+
+    /// Opens a context menu at `at` (scene units of `surface`). The choice
+    /// arrives as [`Event::Menu`] with the same `token`.
+    fn show_menu(&mut self, surface: SurfaceId, at: Point, menu: &Menu, token: u32);
+    fn shell(&mut self, command: ShellCommand);
+
+    fn apps(&mut self) -> &mut dyn Apps;
+    /// Moves paths to the Recycle Bin in the background; the outcome arrives
+    /// as [`Event::Recycled`].
+    fn recycle(&mut self, paths: &[PathBuf]);
+}
+
+/// A feature or the whole shell, driven by a platform backend.
+pub trait App {
+    /// Called once, after the backend is ready and before any event.
+    fn start(&mut self, host: &mut dyn Host);
+    fn event(&mut self, host: &mut dyn Host, event: &Event);
+}

@@ -1,0 +1,268 @@
+//! An in-memory [`Host`] for tests and offline previews.
+//!
+//! It records what a feature asked for (surfaces, scenes, launches, menus)
+//! and lets tests feed events in. Time only moves when the test sends frames.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use lume_geometry::{Point, Rect, Scale};
+use lume_motion::Motion;
+use lume_scene::{ImageId, Scene};
+
+use crate::{
+    Apps, DropEffect, Host, Hotkey, HotkeyId, Layer, Menu, Monitor, MonitorId, PlatformError,
+    Program, ShellCommand, SurfaceId, SurfaceSpec, TargetInfo, WindowId,
+};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeadlessSurface {
+    pub spec: SurfaceSpec,
+    pub visible: bool,
+    pub hit_region: Vec<Rect>,
+    pub scene: Option<Scene>,
+    pub presents: usize,
+}
+
+/// Every app-related request, in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppCall {
+    Launch(PathBuf, Vec<PathBuf>),
+    Focus(WindowId),
+    Minimize(WindowId),
+    Close(WindowId),
+}
+
+#[derive(Debug, Default)]
+pub struct HeadlessApps {
+    pub programs: Vec<Program>,
+    pub targets: BTreeMap<PathBuf, TargetInfo>,
+    pub calls: Vec<AppCall>,
+    /// Paths with no icon (placeholder drawn).
+    pub missing_icons: Vec<PathBuf>,
+    icons: BTreeMap<PathBuf, ImageId>,
+}
+
+impl Apps for HeadlessApps {
+    fn programs(&self) -> Vec<Program> {
+        self.programs.clone()
+    }
+
+    fn describe(&self, target: &Path) -> Option<TargetInfo> {
+        self.targets.get(target).cloned()
+    }
+
+    fn icon(&mut self, target: &Path, _px: u32) -> Option<ImageId> {
+        if self.missing_icons.iter().any(|p| p == target) {
+            return None;
+        }
+        let next = ImageId(self.icons.len() as u64 + 1);
+        Some(*self.icons.entry(target.to_owned()).or_insert(next))
+    }
+
+    fn launch(&mut self, target: &Path, files: &[PathBuf]) -> Result<(), PlatformError> {
+        self.calls
+            .push(AppCall::Launch(target.to_owned(), files.to_vec()));
+        Ok(())
+    }
+
+    fn focus(&mut self, window: WindowId) -> Result<(), PlatformError> {
+        self.calls.push(AppCall::Focus(window));
+        Ok(())
+    }
+
+    fn minimize(&mut self, window: WindowId) {
+        self.calls.push(AppCall::Minimize(window));
+    }
+
+    fn close(&mut self, window: WindowId) {
+        self.calls.push(AppCall::Close(window));
+    }
+}
+
+/// A context menu a feature asked to show.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShownMenu {
+    pub surface: SurfaceId,
+    pub at: Point,
+    pub menu: Menu,
+    pub token: u32,
+}
+
+/// The in-memory host. Fields are public so tests can arrange and inspect.
+#[derive(Debug)]
+pub struct HeadlessHost {
+    pub monitors: Vec<Monitor>,
+    pub motion: Motion,
+    pub surfaces: BTreeMap<SurfaceId, HeadlessSurface>,
+    pub apps: HeadlessApps,
+    pub menus: Vec<ShownMenu>,
+    pub shell: Vec<ShellCommand>,
+    pub recycled: Vec<PathBuf>,
+    pub drop_effect: Option<DropEffect>,
+    /// Luminance reported for every rect.
+    pub luminance: Option<f32>,
+    pub hotkeys: Vec<Hotkey>,
+    frame_requested: bool,
+    next_surface: u32,
+}
+
+impl Default for HeadlessHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl HeadlessHost {
+    /// One 1920×1080 monitor at 100 % with a 48 px taskbar at the bottom.
+    pub fn new() -> Self {
+        let bounds = Rect::new(0.0, 0.0, 1920.0, 1080.0);
+        Self {
+            monitors: vec![Monitor {
+                id: MonitorId(1),
+                identity: "headless-1".into(),
+                bounds,
+                work_area: Rect::new(0.0, 0.0, 1920.0, 1032.0),
+                scale: Scale::IDENTITY,
+                primary: true,
+            }],
+            motion: Motion::Full,
+            surfaces: BTreeMap::new(),
+            apps: HeadlessApps::default(),
+            menus: Vec::new(),
+            shell: Vec::new(),
+            recycled: Vec::new(),
+            drop_effect: None,
+            luminance: Some(0.25),
+            hotkeys: Vec::new(),
+            frame_requested: false,
+            next_surface: 1,
+        }
+    }
+
+    /// Returns whether a frame was requested since the last call.
+    pub fn take_frame_request(&mut self) -> bool {
+        std::mem::take(&mut self.frame_requested)
+    }
+
+    /// The surface created with `name`.
+    pub fn surface(&self, name: &str) -> Option<(SurfaceId, &HeadlessSurface)> {
+        self.surfaces
+            .iter()
+            .find(|(_, s)| s.spec.name == name)
+            .map(|(id, s)| (*id, s))
+    }
+}
+
+impl Host for HeadlessHost {
+    fn monitors(&self) -> Vec<Monitor> {
+        self.monitors.clone()
+    }
+
+    fn motion(&self) -> Motion {
+        self.motion
+    }
+
+    fn create_surface(&mut self, spec: SurfaceSpec) -> Result<SurfaceId, PlatformError> {
+        let id = SurfaceId(self.next_surface);
+        self.next_surface += 1;
+        self.surfaces.insert(
+            id,
+            HeadlessSurface {
+                spec,
+                visible: false,
+                hit_region: Vec::new(),
+                scene: None,
+                presents: 0,
+            },
+        );
+        Ok(id)
+    }
+
+    fn destroy_surface(&mut self, id: SurfaceId) {
+        self.surfaces.remove(&id);
+    }
+
+    fn set_bounds(&mut self, id: SurfaceId, bounds: Rect) {
+        if let Some(s) = self.surfaces.get_mut(&id) {
+            s.spec.bounds = bounds;
+        }
+    }
+
+    fn set_layer(&mut self, id: SurfaceId, layer: Layer) {
+        if let Some(s) = self.surfaces.get_mut(&id) {
+            s.spec.layer = layer;
+        }
+    }
+
+    fn set_hit_region(&mut self, id: SurfaceId, region: &[Rect]) {
+        if let Some(s) = self.surfaces.get_mut(&id) {
+            s.hit_region = region.to_vec();
+        }
+    }
+
+    fn set_visible(&mut self, id: SurfaceId, visible: bool) {
+        if let Some(s) = self.surfaces.get_mut(&id) {
+            s.visible = visible;
+        }
+    }
+
+    fn present(&mut self, id: SurfaceId, scene: &Scene) {
+        if let Some(s) = self.surfaces.get_mut(&id) {
+            if s.scene.as_ref() != Some(scene) {
+                s.scene = Some(scene.clone());
+                s.presents += 1;
+            }
+        }
+    }
+
+    fn set_drop_effect(&mut self, _id: SurfaceId, effect: DropEffect) {
+        self.drop_effect = Some(effect);
+    }
+
+    fn request_frame(&mut self, _surface: SurfaceId) {
+        self.frame_requested = true;
+    }
+
+    fn measure_text(&self, text: &str, size: f32) -> f32 {
+        // Latin glyphs average a little over half an em; CJK is one em.
+        text.chars()
+            .map(|c| if c.is_ascii() { 0.55 } else { 1.0 })
+            .sum::<f32>()
+            * size
+    }
+
+    fn backdrop_luminance(&self, _rect: Rect) -> Option<f32> {
+        self.luminance
+    }
+
+    fn register_hotkey(&mut self, hotkey: Hotkey) -> Result<HotkeyId, PlatformError> {
+        self.hotkeys.push(hotkey);
+        Ok(HotkeyId(
+            u32::try_from(self.hotkeys.len()).unwrap_or(u32::MAX),
+        ))
+    }
+
+    fn unregister_hotkey(&mut self, _id: HotkeyId) {}
+
+    fn show_menu(&mut self, surface: SurfaceId, at: Point, menu: &Menu, token: u32) {
+        self.menus.push(ShownMenu {
+            surface,
+            at,
+            menu: menu.clone(),
+            token,
+        });
+    }
+
+    fn shell(&mut self, command: ShellCommand) {
+        self.shell.push(command);
+    }
+
+    fn apps(&mut self) -> &mut dyn Apps {
+        &mut self.apps
+    }
+
+    fn recycle(&mut self, paths: &[PathBuf]) {
+        self.recycled.extend_from_slice(paths);
+    }
+}
