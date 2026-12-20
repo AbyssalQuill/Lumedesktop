@@ -53,7 +53,7 @@ fn key(vk: u16) -> Key {
         0x23 => Key::End,
         0x21 => Key::PageUp,
         0x22 => Key::PageDown,
-        0x30..=0x39 | 0x41..=0x5A => Key::Char(char::from(vk as u8)),
+        0x20 | 0x30..=0x39 | 0x41..=0x5A => Key::Char(char::from(vk as u8)),
         other => Key::Other(u32::from(other)),
     }
 }

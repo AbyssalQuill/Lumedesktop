@@ -14,6 +14,12 @@
 //! up as cached data plus a change event, so no call here may block.
 
 pub mod headless;
+pub mod system;
+
+pub use system::{
+    Choice, Device, HotspotBlock, JoinStatus, Network, SettingsPage, Switch, System, SystemChange,
+    SystemDetail, SystemState,
+};
 
 use std::path::{Path, PathBuf};
 
@@ -231,6 +237,8 @@ pub enum Event {
         token: u32,
         paths: Vec<PathBuf>,
     },
+    /// A [`System`] read finished.
+    SystemChanged,
     /// The pointer was pushed against the watched edge of `monitor`
     /// ([`Host::watch_screen_edge`]).
     EdgeTouched {
@@ -509,6 +517,8 @@ pub trait Host {
     fn drag_out(&mut self, surface: SurfaceId, paths: &[PathBuf], token: u32);
 
     fn apps(&mut self) -> &mut dyn Apps;
+    /// Radios, sound, brightness and the rest of the control center's.
+    fn system(&mut self) -> &mut dyn System;
     /// Moves paths to the Recycle Bin in the background; the outcome arrives
     /// as [`Event::Recycled`].
     fn recycle(&mut self, paths: &[PathBuf]);

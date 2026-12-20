@@ -1,0 +1,19 @@
+[package]
+name = "lume-control-center"
+description = "The control center: radios, hotspot, sound, brightness, Wi-Fi networks and Bluetooth devices in a glass panel by the dock."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lume-field.workspace = true
+lume-geometry.workspace = true
+lume-icons.workspace = true
+lume-motion.workspace = true
+lume-platform.workspace = true
+lume-scene.workspace = true
+
+[lints]
+workspace = true

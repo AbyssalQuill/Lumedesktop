@@ -11,10 +11,10 @@ use lume_platform::Host;
 use lume_scene::{Align, Color, Material, Op, Optics, Scene, TextStyle};
 use lume_shelf::EntryKind;
 
-use crate::field::Field;
 use crate::input::{FIELD_TEXT, Placed, place, text_width};
 use crate::launchpad::{Hit, Launchpad, MARGIN, MAX_SPREAD};
 use crate::layout::{LABEL_SIZE, RADIUS};
+use lume_field::Field;
 
 fn white(alpha: f32) -> Color {
     Color::WHITE.with_alpha(alpha)

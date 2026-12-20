@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use lume_config::Loaded;
+use lume_control_center::{ControlCenter, ControlCenterConfig};
 use lume_dock::{Dock, DockConfig, DockRequest, PlateMaterial, Preferences};
 use lume_geometry::Rect;
 use lume_launchpad::{Anchor, Launchpad, LaunchpadConfig, LaunchpadRequest};
@@ -43,14 +44,19 @@ pub fn dock_monitors(prefs: &Preferences, monitors: &[Monitor]) -> Vec<String> {
 }
 
 /// The launchpad follows the dock's material and its own size settings.
+/// The dock's plate material, which its popups share.
+fn material(prefs: &Preferences) -> Material {
+    match prefs.material() {
+        PlateMaterial::LiquidGlass => Material::LiquidGlass,
+        PlateMaterial::Frosted => Material::Frosted,
+        PlateMaterial::Acrylic => Material::Acrylic(Acrylic::default()),
+        PlateMaterial::None => Material::None,
+    }
+}
+
 fn launchpad_config(prefs: &Preferences) -> LaunchpadConfig {
     LaunchpadConfig {
-        material: match prefs.material() {
-            PlateMaterial::LiquidGlass => Material::LiquidGlass,
-            PlateMaterial::Frosted => Material::Frosted,
-            PlateMaterial::Acrylic => Material::Acrylic(Acrylic::default()),
-            PlateMaterial::None => Material::None,
-        },
+        material: material(prefs),
         scale: prefs.launchpad_scale,
         icon_scale: prefs.launchpad_icon_scale,
         pinned: prefs.pinned.clone(),
@@ -66,6 +72,7 @@ pub struct Shell {
     launchpad: Launchpad,
     /// The dock's collection popup (the same feature, compact).
     collections: Launchpad,
+    control_center: ControlCenter,
     summon: Option<HotkeyId>,
     prefs_path: PathBuf,
     lume_exe: PathBuf,
@@ -84,6 +91,7 @@ impl Shell {
                 LaunchpadConfig::default(),
                 lume_dock::prefs::Shelf::default(),
             ),
+            control_center: ControlCenter::new(ControlCenterConfig::default()),
             summon: None,
             prefs_path: data_dir.join("dock-preferences.json"),
             lume_exe,
@@ -120,6 +128,12 @@ impl Shell {
             .set_config(host, config.clone(), self.prefs.shelf.clone());
         self.collections
             .set_config(host, config, self.prefs.shelf.clone());
+        self.control_center.set_config(
+            host,
+            ControlCenterConfig {
+                material: material(&self.prefs),
+            },
+        );
     }
 
     /// An anchor for a launchpad or popup opened from dock `from`.
@@ -320,13 +334,27 @@ impl Shell {
                         self.collections.rename_in_popup(host, at, &id);
                     }
                 }
+                DockRequest::ToggleControlCenter { anchor } => {
+                    if let Some(at) = self.anchor(from, anchor) {
+                        self.launchpad.close(host);
+                        self.collections.close(host);
+                        self.control_center.toggle(
+                            host,
+                            lume_control_center::Anchor {
+                                work_area: at.work_area,
+                                item: anchor,
+                                edge: at.edge,
+                            },
+                        );
+                    }
+                }
                 DockRequest::HideOverlays => {
                     self.end_summon(host);
                     self.launchpad.close(host);
                     self.collections.close(host);
+                    self.control_center.close(host);
                 }
-                // The control center and the manager window are later
-                // roadmap steps.
+                // The manager window is a later roadmap step.
                 other => eprintln!("[lume] not available yet: {other:?}"),
             }
         }
@@ -362,6 +390,9 @@ impl App for Shell {
         self.launchpad = Launchpad::new(launchpad_config(&self.prefs), self.prefs.shelf.clone());
         self.collections =
             Launchpad::popup(launchpad_config(&self.prefs), self.prefs.shelf.clone());
+        self.control_center = ControlCenter::new(ControlCenterConfig {
+            material: material(&self.prefs),
+        });
         self.arrange(host);
         self.register_summon(host);
     }
@@ -396,6 +427,7 @@ impl App for Shell {
         self.launchpad_requests(host, false);
         self.collections.event(host, event);
         self.launchpad_requests(host, true);
+        self.control_center.event(host, event);
         if *event == Event::Exit && self.prefs.enabled {
             let _ = lume_config::save(&self.prefs_path, &self.prefs);
         }
@@ -518,6 +550,27 @@ mod tests {
         shell.event(&mut host, &Event::OutsideClick);
         assert!(shell.docks().iter().all(|d| !d.is_summoned()));
         assert!(!host.watching_outside_clicks);
+    }
+
+    #[test]
+    fn the_control_center_opens_from_the_dock_and_closes_with_overlays() {
+        let dir = temp("control-center");
+        let mut host = HeadlessHost::new();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+        let anchor = Rect::new(1200.0, 960.0, 56.0, 62.0);
+        shell.handle(
+            &mut host,
+            0,
+            vec![DockRequest::ToggleControlCenter { anchor }],
+        );
+        assert!(shell.control_center.is_open());
+        assert!(
+            host.surface("control-center")
+                .is_some_and(|(_, s)| s.visible && s.spec.layer == Layer::Overlay)
+        );
+        shell.handle(&mut host, 0, vec![DockRequest::HideOverlays]);
+        assert!(!shell.control_center.is_open());
     }
 
     #[test]

@@ -4,6 +4,8 @@
 //! * `gfx`, `svg`: Direct2D scene renderer and glyph rasterizing.
 //! * `clock`: frame pacing that sleeps while idle.
 //! * `mouse`: the low-level mouse hook (outside clicks, the summon edge).
+//! * `system`, `controls`, `wlan`, `wmi`, `privacy`: the control center's
+//!   switches and levels, read on a worker only while it is open.
 //! * `genie`: windows pouring into and out of dock icons (D42).
 //! * `worker`, `programs`, `shell`, `backdrop`: slow work off the UI thread.
 //! * `text_input`: keys, typed text, the IME and the clipboard.
@@ -17,6 +19,7 @@
 mod apps;
 mod backdrop;
 mod clock;
+mod controls;
 mod drop;
 mod genie;
 mod gfx;
@@ -25,13 +28,17 @@ mod material;
 mod menus;
 mod monitors;
 mod mouse;
+mod privacy;
 mod programs;
 mod shell;
 mod surface;
 mod svg;
+mod system;
 mod text_input;
 mod tray;
 mod util;
+mod wlan;
+mod wmi;
 mod worker;
 mod zorder;
 
@@ -85,6 +92,8 @@ enum Msg {
     Backdrop,
     /// Explorer restarted: shortcut answers may be stale.
     Explorer,
+    /// Read the control center's state again.
+    SystemTick,
 }
 
 struct Runtime {
@@ -288,6 +297,7 @@ fn handle(rt: &mut Runtime, m: Msg) {
         }
         Msg::Worker => worker_results(rt),
         Msg::Programs => rt.host.apps.workers.send(worker::Job::Programs),
+        Msg::SystemTick => rt.host.system.tick(),
         Msg::Backdrop => rt.host.request_backdrop(),
         Msg::Explorer => {
             rt.host.apps.invalidate();
@@ -368,6 +378,14 @@ fn worker_results(rt: &mut Runtime) {
                 }
             }
             Done::Recycled(ok) => rt.app.event(&mut rt.host, &Event::Recycled { ok }),
+            Done::System(state, full) => {
+                rt.host.system.read_done(*state, full);
+                rt.app.event(&mut rt.host, &Event::SystemChanged);
+            }
+            Done::Devices(devices, incomplete) => {
+                rt.host.system.devices_done(devices, incomplete);
+                rt.app.event(&mut rt.host, &Event::SystemChanged);
+            }
             Done::Placed(window) => {
                 rt.host.genies.placed(window);
                 let _ =
@@ -508,6 +526,7 @@ unsafe extern "system" fn host_proc(
             match wparam.0 {
                 TIMER_PROGRAMS => queue(Msg::Programs),
                 TIMER_FOREGROUND => queue(Msg::Foreground),
+                system::TIMER_SYSTEM => queue(Msg::SystemTick),
                 mouse::TIMER_EDGE => {
                     if let Some(monitor) = mouse::rested() {
                         post(Event::EdgeTouched { monitor });

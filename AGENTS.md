@@ -44,8 +44,8 @@ cargo run -p lume-shell --release               # on Windows: run lume.exe
    and its spec in `docs/reference/`. Copy numbers with a comment naming the
    original `file:line`. Every intentional difference gets a line in
    `docs/DECISIONS.md`.
-2. **Layers only point down** (apps → features → render/platform contract →
-   foundation). Features never depend on each other; they send requests the
+2. **Layers only point down** (apps → features → kit → render/platform
+   contract → foundation). Features never depend on each other; they send requests the
    shell routes.
 3. **No `unsafe` outside platform backends.** The workspace forbids it;
    only `lume-platform-windows` and `lume-webview` may opt out.

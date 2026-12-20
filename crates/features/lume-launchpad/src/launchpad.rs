@@ -16,8 +16,8 @@ use lume_platform::{Event, Host, Layer, SurfaceId, SurfaceSpec, TimerId};
 use lume_scene::{Material, Op, Scene};
 use lume_shelf::{Entry, EntryKind, Shelf, matches, path_key};
 
-use crate::field::Field;
 use crate::layout::{self, Layout};
+use lume_field::Field;
 
 /// Room around the panel for the spring's overshoot, the sink and the
 /// glass shadow.

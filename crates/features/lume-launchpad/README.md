@@ -9,7 +9,7 @@ behavior is in `docs/reference/original-launchpad.md`.
 | `launchpad.rs` | state, input, motion: opening from a droplet, search, paging, drag to arrange, file drops, the item menu |
 | `draw.rs` | the scene: glass frame and frosted panels, the search field, items, pager |
 | `layout.rs` | panel geometry (900 × 540 at 100 %) and placement next to the dock |
-| `field.rs` | the search field's editing: caret, selection, word moves, clipboard, undo, IME composition |
+| `input.rs` | pointer, keys, menus, renaming, dragging (the search field's editing is `lume-field`) |
 | `tests.rs` | behavior on the headless host |
 
 Entry points: `Launchpad::new`, `open`/`close`/`toggle` with an `Anchor`

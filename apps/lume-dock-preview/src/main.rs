@@ -28,6 +28,7 @@ fn main() {
     );
     std::fs::create_dir_all(&out).expect("output folder");
     genie_frames(&out.join("genie"));
+    control_center(&out);
     for (name, luminance, wallpaper) in [
         ("dark", 0.2, Color::rgb(0x2b, 0x3a, 0x4a)),
         ("light", 0.9, Color::rgb(0xe9, 0xed, 0xf2)),
@@ -332,6 +333,99 @@ fn plate_length(dock: &Dock) -> f32 {
         dock.items().iter().map(|i| i.kind == Kind::Separator),
         dock.prefs().icon_spacing as f32,
     )
+}
+
+/// The control center over the dark wallpaper, then its Wi-Fi page.
+fn control_center(out: &Path) {
+    use lume_platform::{Choice, Network, Switch, SystemState};
+    let mut host = HeadlessHost::new();
+    let on = |on| Switch {
+        available: true,
+        on,
+    };
+    host.system.state = SystemState {
+        wifi: on(true),
+        wifi_adapter: true,
+        ssid: Some("Home-5G".into()),
+        bluetooth: on(true),
+        hotspot: on(false),
+        airplane: on(false),
+        audio: true,
+        volume: 46,
+        output: "spk".into(),
+        outputs: vec![Choice {
+            id: "spk".into(),
+            name: "扬声器 (Realtek Audio)".into(),
+        }],
+        brightness: true,
+        level: 72,
+        display: "d1".into(),
+        displays: vec![Choice {
+            id: "d1".into(),
+            name: "内置显示器".into(),
+        }],
+        battery: Some((86, false)),
+        networks: Some(
+            [
+                ("Home-5G", 92, true, true),
+                ("Cafe Guest", 64, false, false),
+                ("Office", 41, false, false),
+            ]
+            .into_iter()
+            .map(|(ssid, signal, known, connected)| Network {
+                ssid: ssid.into(),
+                signal,
+                secured: true,
+                known,
+                connected,
+            })
+            .collect(),
+        ),
+        accent: 0x0000_67c0,
+        ..SystemState::default()
+    };
+    let anchor = lume_control_center::Anchor {
+        work_area: Rect::new(0.0, 0.0, 1920.0, 1032.0),
+        item: Rect::new(1200.0, 960.0, 56.0, 62.0),
+        edge: Edge::Bottom,
+    };
+    let mut cc = lume_control_center::ControlCenter::new(
+        lume_control_center::ControlCenterConfig::default(),
+    );
+    cc.toggle(&mut host, anchor);
+    let surface = host.surface("control-center").expect("panel").0;
+    let mut t = 0.0;
+    while host.take_frame_request() {
+        t += 1.0 / 60.0;
+        cc.event(&mut host, &Event::Frame { time: t });
+    }
+    write(
+        &out.join("control-center"),
+        cc.scene(),
+        Color::rgb(0x2b, 0x3a, 0x4a),
+    );
+    for event in [
+        PointerEvent::Down(lume_platform::Button::Primary),
+        PointerEvent::Up(lume_platform::Button::Primary),
+    ] {
+        cc.event(
+            &mut host,
+            &Event::Pointer {
+                surface,
+                position: Point::new(
+                    160.0 + lume_control_center::MARGIN,
+                    96.0 + lume_control_center::MARGIN,
+                ),
+                event,
+                modifiers: Modifiers::default(),
+            },
+        );
+    }
+    write(
+        &out.join("control-center-wifi"),
+        cc.scene(),
+        Color::rgb(0x2b, 0x3a, 0x4a),
+    );
 }
 
 /// The genie (D42) as the compositor draws it: each frame's strips of a

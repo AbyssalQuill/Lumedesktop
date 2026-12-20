@@ -46,10 +46,12 @@ pub struct WinHost {
     /// Fullscreen state per monitor, for change detection.
     pub fullscreen: HashMap<MonitorId, bool>,
     pub genies: crate::genie::Genies,
+    pub system: crate::system::WinSystem,
 }
 
 impl WinHost {
     pub fn new(gfx: Gfx, apps: WinApps, clock: Clock, owner: HWND) -> Self {
+        let system = crate::system::WinSystem::new(apps.workers.clone(), owner);
         Self {
             gfx,
             displays: monitors::enumerate(),
@@ -64,6 +66,7 @@ impl WinHost {
             next_timer: crate::FIRST_APP_TIMER,
             fullscreen: HashMap::new(),
             genies: crate::genie::Genies::default(),
+            system,
         }
     }
 
@@ -443,6 +446,10 @@ impl Host for WinHost {
             .unwrap_or(self.owner);
         let dropped = crate::shell::drag_out(owner, paths);
         crate::post(lume_platform::Event::DraggedOut { token, dropped });
+    }
+
+    fn system(&mut self) -> &mut dyn lume_platform::System {
+        &mut self.system
     }
 
     fn apps(&mut self) -> &mut dyn Apps {

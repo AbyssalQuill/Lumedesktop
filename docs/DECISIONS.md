@@ -296,3 +296,39 @@ while one is on; it reads a few cached rects per move and only posts. The
 new `onTop` setting (#8, #160; written only when on) keeps the dock above
 windows; fullscreen apps still hide it.
 
+**D44. The control center is the original's native panel.** Same 372 × 380
+panel next to the dock's item, same coordinates, tiles, sliders, pickers and
+list pages (`control_center_window.cpp`), drawn as a scene over the dock's
+material; it springs up from the dock (the page version's .52 s overshoot).
+Changes from the original:
+* Reads run on two workers of their own in the MTA, only while the panel is
+  open (every 2 s, as before): one for the switches, levels and Wi-Fi, one
+  for Bluetooth devices, each `WinRT` wait with a deadline (2–3 s). The
+  original's Bluetooth enumeration waited ~30 s per query on a shared
+  worker, so the lists said "loading" for good (#41, #72).
+* Only paired Bluetooth devices are listed; pairing is Windows Settings'.
+* No global mouse hook (`control_center_window.cpp:247`): losing focus
+  closes it, and a click on the dock's item right after that is the same
+  click, so it doesn't reopen.
+* The Wi-Fi password is a sheet inside the panel, using `lume-field` with
+  dots for the text and no IME, instead of a second window.
+* A value the user just set is shown until a read agrees or 2.5 s pass
+  (8 s for the hotspot), as the page version did; the wheel moves a slider
+  two points, and right-clicking a tile or slider opens its Settings page.
+* Wi-Fi access is checked without prompting; only an explicit refusal stops
+  it (an unpackaged build cannot ask).
+Volume and output use Core Audio and the undocumented `IPolicyConfig`, as
+before; brightness uses WMI for the built-in screen and DDC/CI for others.
+
+**D45. No self-drawn tray.** The notification area's icons belong to
+Explorer, which is the only process `Shell_NotifyIcon` talks to; a Lume
+popup could only mirror names through UI Automation and could not draw the
+icons or send their menus without faking input. The dock's item keeps
+opening Explorer's own overflow next to it, and a second click closes it
+(#135); the planned `lume-tray` crate is dropped.
+
+**D46. `kit/` holds parts several features use.** The text field's editing
+(`lume-field`) moved there from the launchpad when the control center's
+password field needed it. Kit crates depend on `lume-platform` for keys and
+events and, like features, contain no `unsafe`.
+

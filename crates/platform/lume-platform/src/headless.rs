@@ -12,8 +12,50 @@ use lume_scene::{ImageId, Scene};
 
 use crate::{
     Apps, DesktopItem, DropEffect, Genie, Host, Hotkey, HotkeyId, Layer, Menu, Monitor, MonitorId,
-    PlatformError, Program, ShellCommand, SurfaceId, SurfaceSpec, TargetInfo, TimerId, WindowId,
+    PlatformError, Program, SettingsPage, ShellCommand, SurfaceId, SurfaceSpec, System,
+    SystemChange, SystemDetail, SystemState, TargetInfo, TimerId, WindowId,
 };
+
+/// A computer with every control, recording what was asked of it.
+#[derive(Debug, Default)]
+pub struct HeadlessSystem {
+    pub state: SystemState,
+    pub changes: Vec<SystemChange>,
+    pub watching: Option<SystemDetail>,
+    pub opened: Vec<SettingsPage>,
+}
+
+impl System for HeadlessSystem {
+    fn state(&self) -> &SystemState {
+        &self.state
+    }
+
+    fn watch(&mut self, on: bool, detail: SystemDetail) {
+        self.watching = on.then_some(detail);
+    }
+
+    fn set(&mut self, change: SystemChange) {
+        let s = &mut self.state;
+        match &change {
+            SystemChange::Wifi(on) => s.wifi.on = *on,
+            SystemChange::Bluetooth(on) => s.bluetooth.on = *on,
+            SystemChange::Hotspot(on) => s.hotspot.on = *on,
+            SystemChange::Airplane(on) => s.airplane.on = *on,
+            SystemChange::Volume(v) => s.volume = *v,
+            SystemChange::Mute(m) => s.muted = *m,
+            SystemChange::Output(id) => s.output.clone_from(id),
+            SystemChange::Brightness(v) => s.level = *v,
+            SystemChange::Display(id) => s.display.clone_from(id),
+            _ => {}
+        }
+        self.changes.push(change);
+    }
+
+    fn open_settings(&mut self, page: SettingsPage) -> bool {
+        self.opened.push(page);
+        true
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeadlessSurface {
@@ -156,6 +198,7 @@ pub struct HeadlessHost {
     pub genies: Vec<(WindowId, Genie, bool)>,
     /// The edge watched for summons.
     pub edge_watch: Option<Edge>,
+    pub system: HeadlessSystem,
     pub quit: bool,
     frame_requested: bool,
     next_surface: u32,
@@ -200,6 +243,7 @@ impl HeadlessHost {
             drags: Vec::new(),
             genies: Vec::new(),
             edge_watch: None,
+            system: HeadlessSystem::default(),
             quit: false,
             frame_requested: false,
             next_surface: 1,
@@ -392,6 +436,10 @@ impl Host for HeadlessHost {
 
     fn drag_out(&mut self, _surface: SurfaceId, paths: &[PathBuf], token: u32) {
         self.drags.push((paths.to_vec(), token));
+    }
+
+    fn system(&mut self) -> &mut dyn System {
+        &mut self.system
     }
 
     fn apps(&mut self) -> &mut dyn Apps {

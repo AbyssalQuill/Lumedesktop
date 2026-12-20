@@ -36,7 +36,11 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
    feature, compact (D40), with rename from the dock's menu.
 6d. ✓ (compiles, not yet run) Dragging launchpad and popup items out to the
    dock, a folder or the desktop, in any direction (D41).
-7. Control center and the notification-area integration (#41, #72, #135).
+7. ✓ (compiles, not yet run) Control center (`lume-control-center`, D44):
+   Wi-Fi, Bluetooth, hotspot and airplane tiles, volume and brightness,
+   output and display pickers, the Wi-Fi and Bluetooth pages with joining
+   (#41, #72); the notification area keeps Explorer's own overflow, opened
+   and closed again from the dock (#135, D45).
 8. Dynamic island (without remote messages; #45, #82, #87).
 9. Wallpaper (images, mpv video, lock-screen still; #31, #58, #61) and
    taskbar (#1, #19, #73, #116).

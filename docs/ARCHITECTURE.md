@@ -16,7 +16,7 @@ lumedesktop/
 │  └─ ui/                         原版 HTML/CSS 页面，Rust 版原样沿用（设置页、小组件）
 ├─ apps/
 │  ├─ lume-shell/                 主进程 lume.exe：组装各组件，跑事件循环               ✓
-│  └─ lume-dock-preview/          开发工具：把 Dock 和启动台画面导出成 SVG/PNG         ✓
+│  └─ lume-dock-preview/          开发工具：把 Dock、启动台、控制中心画面导出成 SVG/PNG ✓
 └─ crates/
    ├─ foundation/                 地基层：纯逻辑，禁止 unsafe
    │  ├─ lume-geometry/           点、矩形、DPI 换算                                 ✓
@@ -31,12 +31,13 @@ lumedesktop/
    │  ├─ lume-platform/           平台接口定义 + 无头实现（测试用）                    ✓
    │  ├─ lume-platform-windows/   窗口、D2D 绘制、帧时钟、应用枚举、图标、菜单、热键   ✓
    │  └─ lume-webview/            WebView2 页面宿主和 JS 桥                           ○
+   ├─ kit/                        组件共用的部件（依赖平台接口，不含 unsafe）
+   │  └─ lume-field/              单行输入框的编辑：光标、选区、输入法、剪贴板、撤销   ✓
    └─ features/                   组件层：一个组件一个 crate，互相不直接依赖
       ├─ lume-dock/               Dock（核心、窗口预览、唤出、多屏、材质已完成）       ✱
-      ├─ lume-launchpad/          启动台（主界面、搜索、分页、拖动排序已完成）          ✱
+      ├─ lume-launchpad/          启动台：搜索、分页、收纳、Dock 弹层、拖出              ✓
       ├─ lume-island/             灵动岛：媒体、通知、提醒、工具                        ○
-      ├─ lume-control-center/     控制中心                                           ○
-      ├─ lume-tray/               自制托盘弹出层                                     ○
+      ├─ lume-control-center/     控制中心：开关、音量亮度、Wi-Fi 和蓝牙列表            ✓
       ├─ lume-wallpaper/          壁纸：图片、视频（mpv）、锁屏静帧                    ○
       ├─ lume-taskbar/            任务栏透明（调用 TranslucentTB 核心）               ○
       ├─ lume-desktop/            桌面图标、收纳                                     ○
@@ -52,7 +53,9 @@ lumedesktop/
 ```
  进程层   lume-shell
             │ 组装、转发组件之间的请求
- 组件层   dock  launchpad  island  control-center  tray  wallpaper  taskbar  desktop  widgets  radial
+ 组件层   dock  launchpad  island  control-center  wallpaper  taskbar  desktop  widgets  radial
+            │
+ 部件层   lume-field（输入框）
             │ 只用下面的接口，不认识 Windows
  绘制层   lume-scene（画什么）   lume-material（材质）   lume-icons（图标）
             │
@@ -87,7 +90,6 @@ lume-shell.exe        主进程，所有组件都在这里
 | `lume-launchpad` | `platform/windows/dock/launchpad_window.cpp` |
 | `lume-island` | `core/dynamic_island/`、`platform/windows/dynamic_island/`、`apps/shell/*island*` |
 | `lume-control-center` | `platform/windows/control_center/`、`ui/control-center.*` |
-| `lume-tray` | `platform/windows/application_tray.*` |
 | `lume-wallpaper` | `core/wallpaper/`、`platform/windows/wallpaper/`、`mpv_process_controller.*` |
 | `lume-taskbar` | `core/taskbar/`、`platform/windows/taskbar/` |
 | `lume-desktop` | `core/desktop_icons/`、`core/organizer/` 及对应 platform 目录 |

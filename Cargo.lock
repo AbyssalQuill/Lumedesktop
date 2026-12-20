@@ -220,6 +220,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lume-control-center"
+version = "0.1.0"
+dependencies = [
+ "lume-field",
+ "lume-geometry",
+ "lume-icons",
+ "lume-motion",
+ "lume-platform",
+ "lume-scene",
+]
+
+[[package]]
 name = "lume-dock"
 version = "0.1.0"
 dependencies = [
@@ -237,6 +249,7 @@ dependencies = [
 name = "lume-dock-preview"
 version = "0.1.0"
 dependencies = [
+ "lume-control-center",
  "lume-dock",
  "lume-geometry",
  "lume-icons",
@@ -246,6 +259,13 @@ dependencies = [
  "lume-scene",
  "lume-shelf",
  "resvg",
+]
+
+[[package]]
+name = "lume-field"
+version = "0.1.0"
+dependencies = [
+ "lume-platform",
 ]
 
 [[package]]
@@ -260,6 +280,7 @@ version = "0.1.0"
 name = "lume-launchpad"
 version = "0.1.0"
 dependencies = [
+ "lume-field",
  "lume-geometry",
  "lume-motion",
  "lume-platform",
@@ -302,7 +323,9 @@ dependencies = [
  "lume-scene",
  "resvg",
  "windows",
+ "windows-collections",
  "windows-core",
+ "windows-future",
  "windows-numerics",
 ]
 
@@ -327,6 +350,7 @@ name = "lume-shell"
 version = "0.1.0"
 dependencies = [
  "lume-config",
+ "lume-control-center",
  "lume-dock",
  "lume-geometry",
  "lume-launchpad",

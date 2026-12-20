@@ -11,9 +11,9 @@ use lume_platform::{
 };
 use lume_shelf::{EntryKind, path_key};
 
-use crate::field::{Clipboard, Field};
 use crate::launchpad::{Drag, Hit, Launchpad, LaunchpadRequest, MARGIN, Modal, Phase, Rename};
 use crate::layout::{LABEL_HEIGHT, LABEL_SIZE, Layout};
+use lume_field::{Clipboard, Field};
 
 pub(crate) const MENU_TOKEN: u32 = 0x1a;
 pub(crate) const PICK_TOKEN: u32 = 0x1b;

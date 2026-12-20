@@ -1,7 +1,8 @@
 //! Lume's own icons.
 //!
 //! They replace the original dock's black PNG tiles for its function items
-//! (launchpad, control center, notification area, recycle bin). The style is
+//! (launchpad, control center, notification area, recycle bin), and draw
+//! the control center's own glyphs. The style is
 //! "minimal transparent": bare line glyphs with no tile behind them, 24×24
 //! grid, 1.75 rounded strokes, filled only for small dots and knobs, always
 //! `currentColor`. The dock picks the color from the brightness behind it,
@@ -12,18 +13,58 @@
 
 /// Every icon as `(id, full SVG document)`, sorted by id.
 pub const ALL: &[(&str, &str)] = &[
+    ("airplane", include_str!("../svg/airplane.svg")),
+    ("back", include_str!("../svg/back.svg")),
+    ("battery", include_str!("../svg/battery.svg")),
+    ("bluetooth", include_str!("../svg/bluetooth.svg")),
+    ("check", include_str!("../svg/check.svg")),
+    ("chevron-down", include_str!("../svg/chevron-down.svg")),
+    ("chevron-right", include_str!("../svg/chevron-right.svg")),
     ("control-center", include_str!("../svg/control-center.svg")),
+    ("device", include_str!("../svg/device.svg")),
+    ("ethernet", include_str!("../svg/ethernet.svg")),
+    ("gear", include_str!("../svg/gear.svg")),
+    ("hotspot", include_str!("../svg/hotspot.svg")),
     ("launchpad", include_str!("../svg/launchpad.svg")),
+    ("muted", include_str!("../svg/muted.svg")),
+    ("offline", include_str!("../svg/offline.svg")),
     ("recycle-bin", include_str!("../svg/recycle-bin.svg")),
+    ("refresh", include_str!("../svg/refresh.svg")),
+    ("sun", include_str!("../svg/sun.svg")),
     ("tray", include_str!("../svg/tray.svg")),
+    ("volume", include_str!("../svg/volume.svg")),
+    ("wifi", include_str!("../svg/wifi.svg")),
+    ("wifi-1", include_str!("../svg/wifi-1.svg")),
+    ("wifi-2", include_str!("../svg/wifi-2.svg")),
+    ("wifi-3", include_str!("../svg/wifi-3.svg")),
 ];
 
 /// Icon ids as constants, so typos fail to compile.
 pub mod id {
+    pub const AIRPLANE: &str = "airplane";
+    pub const BACK: &str = "back";
+    pub const BATTERY: &str = "battery";
+    pub const BLUETOOTH: &str = "bluetooth";
+    pub const CHECK: &str = "check";
+    pub const CHEVRON_DOWN: &str = "chevron-down";
+    pub const CHEVRON_RIGHT: &str = "chevron-right";
     pub const CONTROL_CENTER: &str = "control-center";
+    pub const DEVICE: &str = "device";
+    pub const ETHERNET: &str = "ethernet";
+    pub const GEAR: &str = "gear";
+    pub const HOTSPOT: &str = "hotspot";
     pub const LAUNCHPAD: &str = "launchpad";
+    pub const MUTED: &str = "muted";
+    pub const OFFLINE: &str = "offline";
     pub const RECYCLE_BIN: &str = "recycle-bin";
+    pub const REFRESH: &str = "refresh";
+    pub const SUN: &str = "sun";
     pub const TRAY: &str = "tray";
+    pub const VOLUME: &str = "volume";
+    pub const WIFI: &str = "wifi";
+    pub const WIFI_1: &str = "wifi-1";
+    pub const WIFI_2: &str = "wifi-2";
+    pub const WIFI_3: &str = "wifi-3";
 }
 
 /// The full SVG document for `id`.
