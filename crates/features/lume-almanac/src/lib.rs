@@ -4,20 +4,22 @@
 //! sideways with the wheel when they run long. It turns the page at
 //! midnight.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use lume_calendar::{Date, almanac};
 use lume_geometry::{Point, Rect, Size};
 use lume_platform::{Host, LocalTime};
 use lume_scene::{Align, Color, Op, Scene, TextStyle};
 use lume_widget::WidgetMaterial;
-use lume_widget::panel::{Content, Panel};
+use lume_widget::panel::{Content, Panel, write_json};
+use serde_json::{Value, json};
 
 const SEAL: Color = Color::rgb(0xd5, 0xac, 0x25);
 const YI: Color = Color::rgb(0x68, 0x78, 0x42);
 const JI: Color = Color::rgb(0x9f, 0x51, 0x47);
 /// The original's #almanac-lunar weight.
 const LUNAR_WEIGHT: u16 = 650;
+const STYLES: [&str; 2] = ["横排（左右分栏）", "竖排（农历在上）"];
 
 fn today(t: &LocalTime) -> Date {
     Date::new(i32::from(t.year), i32::from(t.month), i32::from(t.day))
@@ -55,8 +57,25 @@ impl Page {
     }
 }
 
-/// Where the two rows go (`AlmanacView::Panels`).
+/// Where the two rows go (`AlmanacView::Panels`, horizontal split).
 pub fn rows(size: Size) -> [Rect; 2] {
+    rows_for(size, false)
+}
+
+/// Where the two rows go: horizontal split (`stacked == false`) or vertical
+/// layout with lunar date on top and full-width 宜/忌 rows underneath.
+pub fn rows_for(size: Size, stacked: bool) -> [Rect; 2] {
+    if stacked {
+        let pad_x = 18.0;
+        let width = (size.width - pad_x * 2.0).max(1.0);
+        let top = (size.height * 0.54).clamp(112.0, (size.height - 84.0).max(80.0));
+        let row_gap = 10.0;
+        let height = ((size.height - 14.0 - top - row_gap) / 2.0).clamp(32.0, 56.0);
+        return [
+            Rect::new(pad_x, top, width, height),
+            Rect::new(pad_x, top + height + row_gap, width, height),
+        ];
+    }
     let small = size.width - 34.0 <= 340.0;
     let gap = if small { 14.0 } else { 22.0 };
     let column = (size.width - 34.0 - gap) / 2.08;
@@ -70,14 +89,48 @@ pub fn rows(size: Size) -> [Rect; 2] {
     ]
 }
 
+fn look_file(panel: &Path) -> PathBuf {
+    let mut f = panel.as_os_str().to_owned();
+    f.push(".look");
+    PathBuf::from(f)
+}
+
 #[derive(Debug, Default)]
 pub struct Almanac {
+    file: PathBuf,
+    /// `0` = horizontal split, `1` = stacked (lunar on top, 宜/忌 below).
+    pub style: usize,
     pub page: Page,
     /// How far each row is scrolled, and how far it can go.
     offsets: [f32; 2],
 }
 
 impl Almanac {
+    fn read(file: PathBuf) -> Self {
+        let style = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| v.get("style").and_then(Value::as_u64))
+            .map_or(0, |s| (s as usize).min(1));
+        Self {
+            file,
+            style,
+            page: Page::default(),
+            offsets: [0.0; 2],
+        }
+    }
+
+    fn save(&self) {
+        if self.file.as_os_str().is_empty() {
+            return;
+        }
+        let _ = write_json(&self.file, &json!({ "version": 1, "style": self.style }));
+    }
+
+    fn stacked(&self) -> bool {
+        self.style == 1
+    }
+
     fn turn(&mut self, date: Date) -> bool {
         if self.page.date == Some(date) {
             return false;
@@ -88,14 +141,16 @@ impl Almanac {
     }
 
     /// The text area of each row.
-    fn viewports(size: Size) -> [Rect; 2] {
-        let small = size.width - 34.0 <= 340.0;
-        let (pad, seal, badge_gap) = if small {
+    fn viewports(size: Size, stacked: bool) -> [Rect; 2] {
+        let small = !stacked && size.width - 34.0 <= 340.0;
+        let (pad, seal, badge_gap) = if stacked {
+            (0.0, 26.0, 12.0)
+        } else if small {
             (10.0, 22.0, 8.0)
         } else {
             (16.0, 26.0, 12.0)
         };
-        rows(size).map(|r| {
+        rows_for(size, stacked).map(|r| {
             let x = r.x() + pad + seal + badge_gap;
             Rect::new(
                 x,
@@ -133,8 +188,10 @@ fn measure(host: &dyn Host, s: &str, size: f32, weight: u16) -> f32 {
     .width
 }
 
-fn row_font(size: Size) -> f32 {
-    if size.width - 34.0 <= 340.0 {
+fn row_font(size: Size, stacked: bool) -> f32 {
+    if stacked {
+        15.0
+    } else if size.width - 34.0 <= 340.0 {
         12.0
     } else {
         15.0
@@ -143,7 +200,7 @@ fn row_font(size: Size) -> f32 {
 
 /// Draws the page into a panel of `size`, its rows scrolled by `offsets`.
 pub fn draw(host: &dyn Host, scene: &mut Scene, size: Size, page: &Page, offsets: [f32; 2]) {
-    draw_with_cards(host, scene, size, page, offsets, true);
+    draw_with_cards(host, scene, size, page, offsets, true, false);
 }
 
 fn draw_with_cards(
@@ -153,13 +210,135 @@ fn draw_with_cards(
     page: &Page,
     offsets: [f32; 2],
     row_cards: bool,
+    stacked: bool,
 ) {
+    let white = Color::WHITE;
+    let dim = white.with_alpha(0.76);
+    if stacked {
+        let pad_x = 18.0;
+        let content_w = (size.width - pad_x * 2.0).max(1.0);
+        let seal = 24.0;
+        let seal_rect = Rect::new(pad_x, 16.0, seal, seal);
+        scene.push(Op::RoundedRect {
+            rect: seal_rect,
+            radius: 6.0,
+            fill: SEAL.with_alpha(0.88),
+        });
+        text(
+            scene,
+            "历",
+            seal_rect,
+            14.5,
+            white.with_alpha(0.9),
+            400,
+            Align::Center,
+        );
+        text(
+            scene,
+            "黄历",
+            Rect::new(pad_x + seal + 9.0, 16.0, content_w - seal - 9.0, seal),
+            14.0,
+            white.with_alpha(0.88),
+            400,
+            Align::Start,
+        );
+        let natural = measure(host, &page.lunar, 36.0, LUNAR_WEIGHT).max(1.0);
+        let lunar_size = 36.0_f32.min(content_w * 36.0 / natural);
+        let lunar_h = lunar_size * 1.32;
+        text(
+            scene,
+            &page.lunar,
+            Rect::new(pad_x, 46.0, content_w, lunar_h),
+            lunar_size,
+            white,
+            LUNAR_WEIGHT,
+            Align::Start,
+        );
+        let sub = if page.cycle.is_empty() {
+            page.year.clone()
+        } else {
+            format!("{} · {}", page.year, page.cycle)
+        };
+        text(
+            scene,
+            &sub,
+            Rect::new(pad_x, 46.0 + lunar_h + 2.0, content_w, 22.0),
+            13.5,
+            dim,
+            400,
+            Align::Start,
+        );
+        let font = row_font(size, true);
+        let badge_size = 26.0;
+        for (i, (row, view)) in rows_for(size, true)
+            .into_iter()
+            .zip(Almanac::viewports(size, true))
+            .enumerate()
+        {
+            if row_cards {
+                scene.push(Op::GlassPanel {
+                    rect: row,
+                    radius: Some(8.0),
+                });
+                scene.push(Op::RoundedRect {
+                    rect: row,
+                    radius: 8.0,
+                    fill: white.with_alpha(0.05),
+                });
+            }
+            let badge = Rect::new(
+                row.x(),
+                row.y() + (row.height() - badge_size) / 2.0,
+                badge_size,
+                badge_size,
+            );
+            scene.push(Op::RoundedRect {
+                rect: badge,
+                radius: badge_size / 2.0,
+                fill: if i == 0 { YI } else { JI },
+            });
+            text(
+                scene,
+                if i == 0 { "宜" } else { "忌" },
+                badge,
+                15.0,
+                white,
+                400,
+                Align::Center,
+            );
+            let full = measure(host, &page.rows[i], font, 400);
+            let max = (full - view.width()).max(0.0);
+            let offset = offsets[i].clamp(0.0, max);
+            scene.push(Op::PushClip(view));
+            let r = Rect::new(
+                view.x() - offset,
+                view.y(),
+                full.max(view.width()) + 2.0,
+                view.height(),
+            );
+            text(scene, &page.rows[i], r, font, white, 400, Align::Start);
+            scene.push(Op::PopClip);
+            if max > 0.0 && offset > 0.0 {
+                let thumb = (view.width() * view.width() / (view.width() + max)).max(6.0);
+                scene.push(Op::RoundedRect {
+                    rect: Rect::new(
+                        view.x() + (view.width() - thumb) * offset / max,
+                        view.bottom() - 3.0,
+                        thumb,
+                        2.0,
+                    ),
+                    radius: 1.0,
+                    fill: white.with_alpha(0.3),
+                });
+            }
+        }
+        return;
+    }
     let small = size.width - 34.0 <= 340.0;
     let pick = |a: f32, b: f32| if small { a } else { b };
     let gap = pick(14.0, 22.0);
     let column = (size.width - 34.0 - gap) / 2.08;
     let seal = pick(22.0, 26.0);
-    let white = Color::WHITE;
     let seal_rect = Rect::new(17.0, 18.0, seal, seal);
     scene.push(Op::RoundedRect {
         rect: seal_rect,
@@ -217,11 +396,11 @@ fn draw_with_cards(
     );
     let r = Rect::new(17.0, cycle_y + line + 2.0, column, line);
     text(scene, &page.cycle, r, cycle_size, dim, 400, Align::Start);
-    let font = row_font(size);
+    let font = row_font(size, false);
     let pad = pick(10.0, 16.0);
-    for (i, (row, view)) in rows(size)
+    for (i, (row, view)) in rows_for(size, false)
         .into_iter()
-        .zip(Almanac::viewports(size))
+        .zip(Almanac::viewports(size, false))
         .enumerate()
     {
         if row_cards {
@@ -293,21 +472,28 @@ impl Content for Almanac {
     };
 
     fn styles(&self) -> (&'static str, &'static [&'static str]) {
-        ("", &[])
+        ("布局样式", &STYLES)
     }
 
     fn style(&self) -> usize {
-        0
+        self.style
     }
 
-    fn set_style(&mut self, _style: usize) {}
+    fn set_style(&mut self, style: usize) {
+        let next = style.min(1);
+        if next != self.style {
+            self.style = next;
+            self.offsets = [0.0; 2];
+            self.save();
+        }
+    }
 
     fn square(&self) -> bool {
         false
     }
 
     fn draw(&self, host: &dyn Host, scene: &mut Scene, size: Size) {
-        draw(host, scene, size, &self.page, self.offsets);
+        draw_with_cards(host, scene, size, &self.page, self.offsets, true, self.stacked());
     }
 
     fn draw_with_material(
@@ -324,6 +510,7 @@ impl Content for Almanac {
             &self.page,
             self.offsets,
             material != WidgetMaterial::None,
+            self.stacked(),
         );
     }
 
@@ -338,16 +525,17 @@ impl Content for Almanac {
     }
 
     fn interactive_at(&self, at: Point, size: Size) -> bool {
-        rows(size).iter().any(|r| r.contains(at))
+        rows_for(size, self.stacked()).iter().any(|r| r.contains(at))
     }
 
     /// The wheel scrolls the row under it sideways, 40 DIP a notch.
     fn scroll(&mut self, host: &dyn Host, at: Point, dx: f32, dy: f32, size: Size) -> bool {
-        let Some(i) = rows(size).iter().position(|r| r.contains(at)) else {
+        let stacked = self.stacked();
+        let Some(i) = rows_for(size, stacked).iter().position(|r| r.contains(at)) else {
             return false;
         };
-        let full = measure(host, &self.page.rows[i], row_font(size), 400);
-        let max = (full - Self::viewports(size)[i].width()).max(0.0);
+        let full = measure(host, &self.page.rows[i], row_font(size, stacked), 400);
+        let max = (full - Self::viewports(size, stacked)[i].width()).max(0.0);
         let next = (self.offsets[i] + (dx - dy) * 40.0).clamp(0.0, max);
         let moved = next != self.offsets[i];
         self.offsets[i] = next;
@@ -364,12 +552,23 @@ impl Content for Almanac {
         }
     }
 
-    fn open(_panel: &Path) -> Self {
-        Self::default()
+    fn reset(&mut self) {
+        self.style = 0;
+        self.offsets = [0.0; 2];
+        self.save();
     }
 
-    fn fresh(_panel: &Path) -> Self {
-        Self::default()
+    fn open(panel: &Path) -> Self {
+        Self::read(look_file(panel))
+    }
+
+    fn fresh(panel: &Path) -> Self {
+        let a = Self {
+            file: look_file(panel),
+            ..Self::default()
+        };
+        a.save();
+        a
     }
 }
 

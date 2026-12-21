@@ -13,6 +13,7 @@ lume-geometry.workspace = true
 lume-platform.workspace = true
 lume-scene.workspace = true
 lume-widget.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

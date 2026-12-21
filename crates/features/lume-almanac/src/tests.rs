@@ -105,3 +105,10 @@ fn shows_today_scrolls_long_rows_and_turns_the_page_at_midnight() {
     assert!(texts(&host).contains(&"冬月十三".to_owned()));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn stacked_style_places_lunar_on_top_and_full_width_rows_below() {
+    let [r0, r1] = crate::rows_for(Size::new(340.0, 248.0), true);
+    assert!(r0.y() > 100.0 && r1.y() > r0.bottom());
+    assert!(r0.width() > 280.0, "宜/忌 rows span full width in stacked style");
+}

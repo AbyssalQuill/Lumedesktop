@@ -220,6 +220,7 @@ dependencies = [
  "lume-platform",
  "lume-scene",
  "lume-widget",
+ "serde_json",
 ]
 
 [[package]]
