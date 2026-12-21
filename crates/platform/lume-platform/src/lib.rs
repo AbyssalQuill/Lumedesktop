@@ -427,6 +427,13 @@ pub struct Hotkey {
     pub key: u32,
 }
 
+/// A background app currently living in the notification area (hidden main window).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayApp {
+    pub name: String,
+    pub exe: PathBuf,
+}
+
 /// Explorer features Lume opens but does not draw.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ShellCommand {
@@ -606,6 +613,21 @@ pub trait Host {
     /// Moves paths to the Recycle Bin in the background; the outcome arrives
     /// as [`Event::Recycled`].
     fn recycle(&mut self, paths: &[PathBuf]);
+
+    /// Reserves or releases a screen-edge work area (Win32 `AppBar`) on `monitor`
+    /// so maximized windows stop at the dock instead of going behind it.
+    fn reserve_work_area(&mut self, _monitor: MonitorId, _edge: Option<(Edge, f32)>) {}
+    /// Work area used to anchor the dock itself (restoring any band Lume's own
+    /// `AppBar` subtracted, avoiding recursive upward drift).
+    fn dock_work_area(&self, _monitor: MonitorId) -> Option<Rect> {
+        None
+    }
+    /// Background desktop apps with hidden main windows (e.g. tray-resident apps).
+    fn tray_apps(&self) -> Vec<TrayApp> {
+        Vec::new()
+    }
+    /// Raises a tray-resident app by its executable path.
+    fn activate_tray_app(&mut self, _exe: &Path) {}
 
     /// Ends the process after the current event ([`Event::Exit`] follows).
     fn quit(&mut self);

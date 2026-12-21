@@ -57,6 +57,32 @@ impl Islands {
         self.switch.enabled
     }
 
+    pub fn display(&self) -> &Display {
+        &self.display
+    }
+
+    pub fn messages(&self) -> &Messages {
+        &self.messages
+    }
+
+    pub fn update_display(&mut self, host: &mut dyn Host, f: impl FnOnce(&mut Display)) {
+        f(&mut self.display);
+        save(&self.display_path, &self.display);
+        for island in &mut self.shown {
+            island.set_display(host, self.display.clone());
+        }
+        self.arrange(host);
+    }
+
+    pub fn update_messages(&mut self, host: &mut dyn Host, f: impl FnOnce(&mut Messages)) {
+        f(&mut self.messages);
+        save(&self.messages_path, &self.messages);
+        if !self.shown.is_empty() {
+            let sources = self.messages.preferences.sources();
+            host.notices().watch(&sources);
+        }
+    }
+
     #[cfg(test)]
     pub fn islands(&self) -> &[Island] {
         &self.shown
@@ -121,7 +147,7 @@ impl Islands {
         self.arrange(host);
     }
 
-    fn request(&mut self, host: &mut dyn Host, request: IslandRequest) {
+    fn request(&mut self, host: &mut dyn Host, request: IslandRequest) -> bool {
         match request {
             IslandRequest::SetMaterial(m) => {
                 self.display.material = m;
@@ -129,18 +155,20 @@ impl Islands {
                 for island in &mut self.shown {
                     island.set_display(host, self.display.clone());
                 }
+                false
             }
             IslandRequest::Disable => {
                 if self.switch.enabled {
                     self.toggle(host);
                 }
+                false
             }
-            // The settings page is a later roadmap step.
-            IslandRequest::OpenSettings => eprintln!("[lume] island settings: not available yet"),
+            IslandRequest::OpenSettings => true,
         }
     }
 
-    pub fn event(&mut self, host: &mut dyn Host, event: &Event) {
+    /// Returns `true` when the island asked to open settings.
+    pub fn event(&mut self, host: &mut dyn Host, event: &Event) -> bool {
         if *event == Event::MonitorsChanged {
             self.arrange(host);
         }
@@ -155,8 +183,10 @@ impl Islands {
         for island in &mut self.shown {
             requests.extend(island.event(host, event));
         }
+        let mut open_settings = false;
         for r in requests {
-            self.request(host, r);
+            open_settings |= self.request(host, r);
         }
+        open_settings
     }
 }

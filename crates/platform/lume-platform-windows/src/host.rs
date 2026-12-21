@@ -52,6 +52,7 @@ pub struct WinHost {
     pub notices: crate::notices::WinNotices,
     pub wallpapers: crate::wallpaper::WinWallpapers,
     pub taskbar: crate::taskbar::WinTaskbar,
+    pub appbars: crate::appbar::WinAppBars,
     pub performance: crate::performance::Sampler,
     net: std::sync::Arc<crate::net::WinNet>,
     desktop_icons: NoDesktopIcons,
@@ -83,6 +84,7 @@ impl WinHost {
             notices,
             wallpapers,
             taskbar: crate::taskbar::WinTaskbar::default(),
+            appbars: crate::appbar::WinAppBars::default(),
             performance: crate::performance::Sampler::default(),
             net: std::sync::Arc::new(crate::net::WinNet),
             desktop_icons: NoDesktopIcons,
@@ -91,6 +93,7 @@ impl WinHost {
 
     pub fn refresh_displays(&mut self) {
         self.displays = monitors::enumerate();
+        self.appbars.retain_monitors(&self.displays);
         crate::mouse::displays_changed(&self.displays);
         let ids: Vec<SurfaceId> = self.surfaces.keys().copied().collect();
         for id in ids {
@@ -547,6 +550,29 @@ impl Host for WinHost {
 
     fn recycle(&mut self, paths: &[PathBuf]) {
         self.apps.workers.send(Job::Recycle(paths.to_vec()));
+    }
+
+    fn reserve_work_area(&mut self, monitor: MonitorId, edge: Option<(Edge, f32)>) {
+        if let Some(display) = self.displays.iter().find(|d| d.info.id == monitor).cloned() {
+            self.appbars.set(&display, edge);
+        }
+    }
+
+    fn dock_work_area(&self, monitor: MonitorId) -> Option<Rect> {
+        let display = self.displays.iter().find(|d| d.info.id == monitor)?;
+        self.appbars.dock_work_area(display)
+    }
+
+    fn tray_apps(&self) -> Vec<lume_platform::TrayApp> {
+        crate::tray::background_apps()
+    }
+
+    fn activate_tray_app(&mut self, exe: &std::path::Path) {
+        if let Some(name) = exe.file_name().and_then(|n| n.to_str()) {
+            self.apps
+                .workers
+                .send(Job::Activate(vec![name.to_owned()], None));
+        }
     }
 
     fn quit(&mut self) {

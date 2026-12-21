@@ -56,8 +56,9 @@ pub const SPRING_LOAD: f64 = 0.65;
 pub const DROP_SLOP: f32 = 24.0;
 /// Hover survives leaving the hit region this long (crossing gaps, #108).
 pub const LEAVE_GRACE: f64 = 0.065;
-/// Frames closer together than this are skipped (120 Hz cap).
-pub const MIN_FRAME: f64 = 1.0 / 120.0;
+/// Frames closer together than this are skipped (240 Hz cap so 144/165/240 Hz
+/// displays pace cleanly with `DwmFlush` without dropping every second frame).
+pub const MIN_FRAME: f64 = 1.0 / 240.0;
 
 pub const RECYCLE_ABSORB: f64 = 0.210;
 pub const RECYCLE_SETTLE: f64 = 0.200;

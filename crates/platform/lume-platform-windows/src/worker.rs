@@ -112,6 +112,7 @@ pub enum Done {
 #[derive(Debug, Clone)]
 pub struct Workers {
     shell: Sender<Job>,
+    graphics: Sender<Job>,
     action: Sender<Job>,
     system: Sender<Job>,
     bluetooth: Sender<Job>,
@@ -133,6 +134,7 @@ impl Workers {
         };
         Self {
             shell: spawn("lume-shell-worker", Arc::clone(&done), false),
+            graphics: spawn("lume-graphics-worker", Arc::clone(&done), false),
             action: spawn("lume-action-worker", Arc::clone(&done), false),
             system: spawn("lume-system-worker", Arc::clone(&done), true),
             bluetooth: spawn("lume-bluetooth-worker", Arc::clone(&done), true),
@@ -147,6 +149,10 @@ impl Workers {
             other => other,
         };
         let queue = match job {
+            Job::Shaders
+            | Job::Backdrop { .. }
+            | Job::WallpaperStill { .. }
+            | Job::WallpaperRestore { .. } => &self.graphics,
             Job::Launch(..)
             | Job::Recycle(_)
             | Job::Reveal(_)

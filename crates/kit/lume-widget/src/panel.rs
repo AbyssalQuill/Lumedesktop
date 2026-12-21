@@ -81,7 +81,11 @@ impl PanelPrefs {
     /// widget then starts from the defaults, as the original did). `min`:
     /// the widget's smallest size (`widget::Limits`).
     pub fn read(v: &Value, min: Size) -> Option<Self> {
-        let o = v.as_object()?;
+        // C++ original nests the panel prefs inside `"window"` for weather/spectrum.
+        let o = v
+            .get("window")
+            .and_then(Value::as_object)
+            .or_else(|| v.as_object())?;
         if o.get("version")?.as_i64()? != 1 {
             return None;
         }
@@ -182,6 +186,17 @@ pub trait Content: std::fmt::Debug {
     fn square(&self) -> bool;
     /// Draws into a panel of `size` (the panel's material is drawn already).
     fn draw(&self, host: &dyn Host, scene: &mut Scene, size: Size);
+    /// Same as [`Content::draw`], with the panel's active material so widgets
+    /// can omit inner glass/card sub-boxes when `material == WidgetMaterial::None`.
+    fn draw_with_material(
+        &self,
+        host: &dyn Host,
+        scene: &mut Scene,
+        size: Size,
+        _material: WidgetMaterial,
+    ) {
+        self.draw(host, scene, size);
+    }
     /// Seconds until it needs drawing again (`None`: only on changes).
     fn next_tick(&self, host: &dyn Host) -> Option<f64>;
     /// Whether a press at `at` belongs to the content (a button), not a drag.
@@ -232,6 +247,14 @@ pub trait Content: std::fmt::Debug {
     fn shown(&mut self, _host: &mut dyn Host, _on: bool) {}
     /// The panel and its content restored to defaults (the content's part).
     fn reset(&mut self) {}
+    /// Optional numeric parameter shown in the settings UI (label, value, unit).
+    fn extra_param(&self) -> Option<(&'static str, i32, &'static str)> {
+        None
+    }
+    /// Adjusts the optional numeric parameter by `delta`; `true` to redraw.
+    fn adjust_extra(&mut self, _delta: i32) -> bool {
+        false
+    }
     /// Its own settings, kept beside the panel file `panel`.
     fn open(panel: &Path) -> Self
     where
@@ -361,6 +384,7 @@ impl<C: Content> Panel<C> {
                 keyboard: false,
             }) {
                 Ok(s) => {
+                    host.set_visible(s, true);
                     self.surface = Some(s);
                     self.content.shown(host, true);
                     self.drain(board);
@@ -415,7 +439,8 @@ impl<C: Content> Panel<C> {
             }),
             m => look::backdrop(&mut scene, size, m, radius),
         }
-        self.content.draw(host, &mut scene, size);
+        self.content
+            .draw_with_material(host, &mut scene, size, self.prefs.material);
         frame::draw_guides(&mut scene, size, self.frame.guides(board));
         host.set_hit_region(surface, &[body]);
         host.present(surface, &scene);
@@ -681,5 +706,48 @@ impl<C: Content> crate::Instance for Panel<C> {
 
     fn start(&mut self, host: &mut dyn Host, board: &mut Board) {
         self.apply(host, board);
+    }
+
+    fn info(&self) -> crate::WidgetInfo {
+        let (_, styles) = self.content.styles();
+        let extra = self.content.extra_param();
+        crate::WidgetInfo {
+            material: self.prefs.material,
+            locked: self.prefs.locked,
+            styles,
+            style_index: self.content.style(),
+            can_create: C::CREATE.is_some(),
+            extra_label: extra.map(|(l, _, _)| l),
+            extra_value: extra.map(|(_, v, _)| v),
+            extra_unit: extra.map_or("", |(_, _, u)| u),
+        }
+    }
+
+    fn set_material(&mut self, host: &mut dyn Host, board: &mut Board, material: WidgetMaterial) {
+        if !C::SOLID && material == WidgetMaterial::Solid {
+            return;
+        }
+        self.prefs.material = material;
+        self.save();
+        self.draw(host, board);
+    }
+
+    fn set_locked(&mut self, locked: bool) {
+        self.prefs.locked = locked;
+        self.save();
+    }
+
+    fn set_style_index(&mut self, host: &mut dyn Host, board: &mut Board, index: usize) {
+        let (_, styles) = self.content.styles();
+        if index < styles.len() && index != self.content.style() {
+            self.content.set_style(index);
+            self.refit(host, board);
+        }
+    }
+
+    fn adjust_extra(&mut self, host: &mut dyn Host, board: &mut Board, delta: i32) {
+        if self.content.adjust_extra(delta) {
+            self.refresh(host, board);
+        }
     }
 }

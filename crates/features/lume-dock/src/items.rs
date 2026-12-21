@@ -1,12 +1,10 @@
 //! What the dock shows, in order (`core/dock/dock_model.cpp:487-652`).
 //!
 //! Order: launchpad, Start, docked collections, pinned apps with the Lume
-//! item at its saved slot, a separator and the running apps, then the
-//! notification area and the control center after another separator.
-//!
-//! One deliberate change: a running program that belongs to a pinned item
-//! is shown only once, on the pinned item, instead of a second time in the
-//! running section (#12, #92, #134).
+//! item at its saved slot, a separator and all running apps (universal: every
+//! app with open windows appears in the running section on the right, where
+//! hover previews live), then the notification area and the control center
+//! after another separator.
 
 use std::path::{Path, PathBuf};
 
@@ -126,7 +124,6 @@ pub fn build(prefs: &Preferences, src: Sources<'_>) -> Vec<Item> {
         }
     }
 
-    let mut claimed = vec![false; src.programs.len()];
     let mut pinned: Vec<Item> = prefs
         .pinned
         .iter()
@@ -139,21 +136,6 @@ pub fn build(prefs: &Preferences, src: Sources<'_>) -> Vec<Item> {
             if let Some(info) = &info {
                 item.recycle_bin = info.recycle_bin;
                 item.opens_files = info.opens_files;
-            }
-            let exe = info
-                .as_ref()
-                .and_then(|i| i.exe.clone())
-                .or_else(|| is_exe(path).then(|| path.clone()));
-            if let Some(n) = exe.and_then(|exe| {
-                owner(
-                    &exe,
-                    info.as_ref().map(|i| i.name.as_str()),
-                    src.programs,
-                    &claimed,
-                )
-            }) {
-                claimed[n] = true;
-                attach(&mut item, &src.programs[n]);
             }
             item
         })
@@ -169,9 +151,8 @@ pub fn build(prefs: &Preferences, src: Sources<'_>) -> Vec<Item> {
         let mut running: Vec<Item> = src
             .programs
             .iter()
-            .zip(&claimed)
-            .filter(|(p, claimed)| !**claimed && !p.windows.is_empty())
-            .map(|(p, _)| {
+            .filter(|p| !p.windows.is_empty())
+            .map(|p| {
                 let mut item = Item::new(Kind::Running, p.exe.clone(), p.name.clone());
                 attach(&mut item, p);
                 item
@@ -223,10 +204,9 @@ fn attach(item: &mut Item, p: &Program) {
     item.foreground = p.foreground;
 }
 
+#[cfg(test)]
 /// Which unclaimed program a pinned target is running as
-/// (`dock_model.cpp:497-543`): the same executable; else a program in a
-/// deeper folder of the target's install folder; else the only program
-/// with the same file stem (for launcher wrappers, the same display name).
+/// (`dock_model.cpp:497-543`): kept for matching diagnostics/tests.
 fn owner(exe: &Path, name: Option<&str>, programs: &[Program], claimed: &[bool]) -> Option<usize> {
     let free = |n: &usize| !claimed[*n] && !programs[*n].windows.is_empty();
     let key = path_key(exe);
@@ -258,7 +238,7 @@ fn owner(exe: &Path, name: Option<&str>, programs: &[Program], claimed: &[bool])
     (matches.len() == 1).then(|| matches[0])
 }
 
-/// Executables that only launch something else, so their stem says nothing.
+#[cfg(test)]
 const WRAPPERS: &[&str] = &[
     "cmd",
     "powershell",
@@ -271,8 +251,7 @@ const WRAPPERS: &[&str] = &[
     "wt",
 ];
 
-/// The folder an app is installed in, when it is specific enough to own
-/// subfolders: at least two levels deep and not under `\Windows`.
+#[cfg(test)]
 fn install_dir(exe: &Path) -> Option<String> {
     let key = path_key(exe);
     let dir = &key[..key.rfind('\\')?];
@@ -283,6 +262,7 @@ fn install_dir(exe: &Path) -> Option<String> {
     (depth >= 2 && !windows).then(|| dir.to_owned())
 }
 
+#[cfg(test)]
 fn stem_key(p: &Path) -> String {
     file_stem(p).to_lowercase()
 }
@@ -295,10 +275,6 @@ fn file_stem(p: &Path) -> String {
     name.rsplit_once('.')
         .map_or(name, |(stem, _)| stem)
         .to_owned()
-}
-
-fn is_exe(p: &Path) -> bool {
-    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))
 }
 
 /// Files the dock pins rather than opens when dropped on an app.
@@ -376,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn pinned_running_app_appears_once() {
+    fn running_apps_always_appear_in_the_right_running_section() {
         let prefs = Preferences {
             pinned: vec![r"C:\links\code.lnk".into()],
             lume_visible: false,
@@ -392,9 +368,13 @@ mod tests {
             })
         };
         let items = build_with(&prefs, &[program(r"c:\apps\code\code.exe", 2)], &describe);
-        assert_eq!(items.iter().filter(|i| i.kind == Kind::Running).count(), 0);
+        let running = items
+            .iter()
+            .find(|i| i.kind == Kind::Running)
+            .expect("pinned running app still appears in the right running section");
+        assert!(running.running && running.windows.len() == 2);
         let pinned = items.iter().find(|i| i.kind == Kind::Pinned).unwrap();
-        assert!(pinned.running && pinned.windows.len() == 2);
+        assert!(!pinned.running && pinned.windows.is_empty());
     }
 
     #[test]

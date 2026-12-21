@@ -10,6 +10,7 @@ use lume_calendar::{Date, almanac};
 use lume_geometry::{Point, Rect, Size};
 use lume_platform::{Host, LocalTime};
 use lume_scene::{Align, Color, Op, Scene, TextStyle};
+use lume_widget::WidgetMaterial;
 use lume_widget::panel::{Content, Panel};
 
 const SEAL: Color = Color::rgb(0xd5, 0xac, 0x25);
@@ -142,6 +143,17 @@ fn row_font(size: Size) -> f32 {
 
 /// Draws the page into a panel of `size`, its rows scrolled by `offsets`.
 pub fn draw(host: &dyn Host, scene: &mut Scene, size: Size, page: &Page, offsets: [f32; 2]) {
+    draw_with_cards(host, scene, size, page, offsets, true);
+}
+
+fn draw_with_cards(
+    host: &dyn Host,
+    scene: &mut Scene,
+    size: Size,
+    page: &Page,
+    offsets: [f32; 2],
+    row_cards: bool,
+) {
     let small = size.width - 34.0 <= 340.0;
     let pick = |a: f32, b: f32| if small { a } else { b };
     let gap = pick(14.0, 22.0);
@@ -212,15 +224,17 @@ pub fn draw(host: &dyn Host, scene: &mut Scene, size: Size, page: &Page, offsets
         .zip(Almanac::viewports(size))
         .enumerate()
     {
-        scene.push(Op::GlassPanel {
-            rect: row,
-            radius: Some(8.0),
-        });
-        scene.push(Op::RoundedRect {
-            rect: row,
-            radius: 8.0,
-            fill: white.with_alpha(0.05),
-        });
+        if row_cards {
+            scene.push(Op::GlassPanel {
+                rect: row,
+                radius: Some(8.0),
+            });
+            scene.push(Op::RoundedRect {
+                rect: row,
+                radius: 8.0,
+                fill: white.with_alpha(0.05),
+            });
+        }
         let badge = Rect::new(
             row.x() + pad,
             row.y() + (row.height() - seal) / 2.0,
@@ -294,6 +308,23 @@ impl Content for Almanac {
 
     fn draw(&self, host: &dyn Host, scene: &mut Scene, size: Size) {
         draw(host, scene, size, &self.page, self.offsets);
+    }
+
+    fn draw_with_material(
+        &self,
+        host: &dyn Host,
+        scene: &mut Scene,
+        size: Size,
+        material: WidgetMaterial,
+    ) {
+        draw_with_cards(
+            host,
+            scene,
+            size,
+            &self.page,
+            self.offsets,
+            material != WidgetMaterial::None,
+        );
     }
 
     /// Wakes at midnight to turn the page.

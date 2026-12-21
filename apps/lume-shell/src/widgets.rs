@@ -112,7 +112,7 @@ impl<W: Instance> Kind<W> {
         self.items.push((slot, w));
     }
 
-    /// Returns the requests only the shell can answer (the to-do editor).
+    /// Returns the requests only the shell can answer (the to-do editor / settings).
     fn event(&mut self, host: &mut dyn Host, board: &mut Board, event: &Event) -> Vec<Request> {
         let mut create = false;
         let mut closed = Vec::new();
@@ -123,8 +123,7 @@ impl<W: Instance> Kind<W> {
                 match request {
                     Request::Create => create = true,
                     Request::Closed => closed.push(*slot),
-                    // The settings page is a later roadmap step.
-                    Request::OpenSettings => eprintln!("[lume] settings are not available yet"),
+                    Request::OpenSettings => out.push(Request::OpenSettings),
                     // The board carries it (`Board::data_changed`).
                     Request::DataChanged | Request::Weather(_) => {}
                     r @ Request::EditTodo { .. } => out.push(r),
@@ -155,6 +154,17 @@ trait Kinds: std::fmt::Debug {
     fn start(&mut self, host: &mut dyn Host, board: &mut Board);
     fn is_on(&self) -> bool;
     fn toggle(&mut self, host: &mut dyn Host, board: &mut Board);
+    fn create_copy(&mut self, host: &mut dyn Host, board: &mut Board);
+    fn info(&self) -> lume_widget::WidgetInfo;
+    fn set_material(
+        &mut self,
+        host: &mut dyn Host,
+        board: &mut Board,
+        material: lume_widget::WidgetMaterial,
+    );
+    fn set_locked(&mut self, locked: bool);
+    fn set_style_index(&mut self, host: &mut dyn Host, board: &mut Board, index: usize);
+    fn adjust_extra(&mut self, host: &mut dyn Host, board: &mut Board, delta: i32);
     fn event(&mut self, host: &mut dyn Host, board: &mut Board, event: &Event) -> Vec<Request>;
     fn redraw(&mut self, host: &mut dyn Host, board: &Board, keys: &[u32]);
     #[cfg(test)]
@@ -176,6 +186,45 @@ impl<W: Instance> Kinds for Kind<W> {
 
     fn toggle(&mut self, host: &mut dyn Host, board: &mut Board) {
         Kind::toggle(self, host, board);
+    }
+
+    fn create_copy(&mut self, host: &mut dyn Host, board: &mut Board) {
+        Kind::create(self, host, board);
+    }
+
+    fn info(&self) -> lume_widget::WidgetInfo {
+        self.items
+            .first()
+            .map_or_else(lume_widget::WidgetInfo::default, |(_, w)| w.info())
+    }
+
+    fn set_material(
+        &mut self,
+        host: &mut dyn Host,
+        board: &mut Board,
+        material: lume_widget::WidgetMaterial,
+    ) {
+        if let Some((_, first)) = self.items.first_mut() {
+            first.set_material(host, board, material);
+        }
+    }
+
+    fn set_locked(&mut self, locked: bool) {
+        if let Some((_, first)) = self.items.first_mut() {
+            first.set_locked(locked);
+        }
+    }
+
+    fn set_style_index(&mut self, host: &mut dyn Host, board: &mut Board, index: usize) {
+        if let Some((_, first)) = self.items.first_mut() {
+            first.set_style_index(host, board, index);
+        }
+    }
+
+    fn adjust_extra(&mut self, host: &mut dyn Host, board: &mut Board, delta: i32) {
+        if let Some((_, first)) = self.items.first_mut() {
+            first.adjust_extra(host, board, delta);
+        }
     }
 
     fn event(&mut self, host: &mut dyn Host, board: &mut Board, event: &Event) -> Vec<Request> {
@@ -274,16 +323,63 @@ impl Widgets {
         }
     }
 
-    /// Returns `true` when a kind went on or off (a widget's own 关闭组件),
-    /// so the dock's check marks need updating.
-    pub fn event(&mut self, host: &mut dyn Host, event: &Event) -> bool {
+    pub fn summaries(&self) -> Vec<(String, bool, lume_widget::WidgetInfo)> {
+        self.kinds
+            .iter()
+            .map(|k| (k.label().to_owned(), k.is_on(), k.info()))
+            .collect()
+    }
+
+    pub fn create_copy(&mut self, host: &mut dyn Host, index: usize) {
+        if let Some(kind) = self.kinds.get_mut(index) {
+            kind.create_copy(host, &mut self.board);
+        }
+    }
+
+    pub fn set_material(
+        &mut self,
+        host: &mut dyn Host,
+        index: usize,
+        material: lume_widget::WidgetMaterial,
+    ) {
+        if let Some(kind) = self.kinds.get_mut(index) {
+            kind.set_material(host, &mut self.board, material);
+        }
+    }
+
+    pub fn set_locked(&mut self, index: usize, locked: bool) {
+        if let Some(kind) = self.kinds.get_mut(index) {
+            kind.set_locked(locked);
+        }
+    }
+
+    pub fn set_style_index(&mut self, host: &mut dyn Host, index: usize, style: usize) {
+        if let Some(kind) = self.kinds.get_mut(index) {
+            kind.set_style_index(host, &mut self.board, style);
+        }
+    }
+
+    pub fn adjust_extra(&mut self, host: &mut dyn Host, index: usize, delta: i32) {
+        if let Some(kind) = self.kinds.get_mut(index) {
+            kind.adjust_extra(host, &mut self.board, delta);
+        }
+    }
+
+    /// Returns `(marks_changed, open_settings_requested)`.
+    pub fn event(&mut self, host: &mut dyn Host, event: &Event) -> (bool, bool) {
         let before: Vec<bool> = self.kinds.iter().map(|k| k.is_on()).collect();
         if self.editor.event(host, event) {
             self.board.data_changed();
         }
         let mut asks = Vec::new();
+        let mut open_settings = false;
         for kind in &mut self.kinds {
-            asks.extend(kind.event(host, &mut self.board, event));
+            for r in kind.event(host, &mut self.board, event) {
+                match r {
+                    Request::OpenSettings => open_settings = true,
+                    other => asks.push(other),
+                }
+            }
         }
         if let Some(Request::EditTodo { task, day, near }) = asks.pop() {
             self.editor.open(host, task, day, near);
@@ -298,10 +394,12 @@ impl Widgets {
                 kind.redraw(host, &self.board, &dirty);
             }
         }
-        self.kinds
+        let marks_changed = self
+            .kinds
             .iter()
             .zip(before)
-            .any(|(k, was)| k.is_on() != was)
+            .any(|(k, was)| k.is_on() != was);
+        (marks_changed, open_settings)
     }
 
     /// How many widgets of kind `index` are on the desktop or switched off

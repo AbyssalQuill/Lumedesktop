@@ -213,7 +213,7 @@ fn clicks_launch_focus_minimize_and_cycle() {
         &[r"C:\A\Mail.lnk"],
         vec![program(r"C:\A\Mail.exe", 1, true)],
     );
-    let at = rig.center(rig.index(Kind::Pinned, "Mail"));
+    let at = rig.center(rig.index(Kind::Running, "Mail"));
     rig.click(at);
     assert_eq!(rig.host.apps.calls, [AppCall::Minimize(WindowId(1))]);
 
@@ -234,7 +234,7 @@ fn with_animation_on_windows_pour_into_and_out_of_their_icon() {
         vec![program(r"C:\A\Mail.exe", 1, true)],
     );
     rig.dock.prefs.animation = true;
-    let mail = rig.index(Kind::Pinned, "Mail");
+    let mail = rig.index(Kind::Running, "Mail");
     let at = rig.center(mail);
     rig.click(at);
     let (window, genie, minimizing) = rig.host.genies[0];
@@ -242,7 +242,8 @@ fn with_animation_on_windows_pour_into_and_out_of_their_icon() {
     assert_eq!(genie.edge, Edge::Bottom);
     assert!((genie.seconds - 0.4).abs() < 1e-6);
     let origin = rig.host.surface("dock").unwrap().1.spec.bounds.origin;
-    let on_screen = Point::new(origin.x + at.x, origin.y + at.y);
+    let z = rig.dock.frame.zoom;
+    let on_screen = Point::new(origin.x + at.x * z, origin.y + at.y * z);
     assert!(
         genie.icon.contains(on_screen),
         "{:?} {on_screen:?}",
@@ -553,4 +554,135 @@ fn summoning_raises_the_dock_over_fullscreen_apps() {
     rig.dock.set_summoned(&mut rig.host, false);
     let (_, s) = rig.host.surface("dock").unwrap();
     assert!(!s.visible && s.spec.layer == lume_platform::Layer::Desktop);
+}
+
+#[test]
+fn work_area_reservation_tracks_pref_and_fullscreen() {
+    let mut rig = Rig::new(&[r"C:\A\Mail.lnk"], vec![]);
+    let monitor = rig.host.monitors[0].id;
+    assert!(rig.host.reserved_work_areas.is_empty());
+
+    let mut next = rig.dock.prefs().clone();
+    next.reserve_work_area = true;
+    rig.dock.set_prefs(&mut rig.host, next);
+    let band = rig
+        .host
+        .reserved_work_areas
+        .get(&monitor)
+        .copied()
+        .expect("appbar band registered");
+    assert_eq!(band.0, Edge::Bottom);
+    assert!(band.1 > 40.0);
+
+    // Fullscreen releases the reserved band; leaving fullscreen restores it.
+    rig.send(&Event::Fullscreen {
+        monitor,
+        active: true,
+    });
+    assert!(!rig.host.reserved_work_areas.contains_key(&monitor));
+    rig.send(&Event::Fullscreen {
+        monitor,
+        active: false,
+    });
+    assert!(rig.host.reserved_work_areas.contains_key(&monitor));
+
+    // Closing the dock releases the reserved band.
+    rig.dock.close(&mut rig.host);
+    assert!(rig.host.reserved_work_areas.is_empty());
+}
+
+#[test]
+fn preview_card_closes_window_via_button_and_right_click() {
+    let mut rig = Rig::new(&[], vec![program(r"C:\B\Code.exe", 2, false)]);
+    let at = rig.center(rig.index(Kind::Running, "Code"));
+    rig.pointer(at, PointerEvent::Move);
+    rig.settle(3.0);
+    rig.fire_timers();
+    rig.settle(1.0);
+    assert_eq!(thumbnails(&rig), [1, 2]);
+
+    // Right-click on second card closes window 2 immediately.
+    rig.preview(card_center(1), PointerEvent::Down(Button::Secondary));
+    rig.preview(card_center(1), PointerEvent::Up(Button::Secondary));
+    assert_eq!(rig.host.apps.calls, [AppCall::Close(WindowId(2))]);
+    assert_eq!(thumbnails(&rig), [1]);
+
+    // Left-click the top-right × button of the remaining card closes window 1.
+    // Card 0 origin is (0, 0), width CARD.width (216), INSET 8, CLOSE_SIZE 22 -> × center (197, 20).
+    let close_at = Point::new(crate::preview::CARD.width - 19.0, 20.0);
+    rig.preview(close_at, PointerEvent::Move);
+    rig.preview(close_at, PointerEvent::Down(Button::Primary));
+    rig.preview(close_at, PointerEvent::Up(Button::Primary));
+    assert_eq!(
+        rig.host.apps.calls,
+        [AppCall::Close(WindowId(2)), AppCall::Close(WindowId(1))]
+    );
+    assert!(!rig.preview_visible(), "closing the last window hides the gallery");
+}
+
+#[test]
+fn notification_area_opens_native_windows_tray_without_tooltip_overlap() {
+    let mut rig = Rig::new(&[], vec![]);
+    let i = rig.index(Kind::NotificationArea, "");
+    let at = rig.center(i);
+    rig.pointer(at, PointerEvent::Move);
+    rig.settle(0.2);
+    rig.click(at);
+    assert!(
+        rig.host
+            .shell
+            .iter()
+            .any(|c| matches!(c, lume_platform::ShellCommand::TrayOverflow { .. })),
+        "notification area must open Windows' native overflow flyout"
+    );
+    assert!(!rig.dock.hover, "hover label clears immediately before tray opens");
+}
+
+#[test]
+fn summoned_dock_auto_retracts_smoothly_when_pointer_leaves() {
+    let mut rig = Rig::new(&[r"C:\A\Mail.lnk"], vec![]);
+    rig.dock.set_summoned(&mut rig.host, true);
+    assert!(rig.dock.is_summoned());
+    assert!(rig.settle(1.0), "glide-in spring settles");
+
+    // Pointer enters then leaves dock, cursor now far from dock.
+    let at = rig.center(rig.index(Kind::Pinned, "Mail"));
+    rig.pointer(at, PointerEvent::Move);
+    rig.host.cursor = Some(Point::new(500.0, 200.0));
+    rig.pointer(at, PointerEvent::Leave);
+    rig.fire_timers();
+    let reqs = rig.dock.take_requests();
+    assert!(
+        reqs.contains(&DockRequest::EndSummon),
+        "leaving a summoned dock requests auto-retract"
+    );
+
+    rig.dock.retract(&mut rig.host);
+    assert!(!rig.dock.is_summoned());
+    assert!(rig.settle(1.5), "glide-out spring settles");
+    let (_, s) = rig.host.surface("dock").unwrap();
+    assert_eq!(s.spec.layer, lume_platform::Layer::Desktop);
+}
+
+#[test]
+fn minimized_windows_show_live_thumbnails_only_on_the_right_running_section() {
+    let mut p = program(r"C:\A\Mail.exe", 1, false);
+    p.windows[0].minimized = true;
+    let mut rig = Rig::new(&[r"C:\A\Mail.lnk"], vec![p]);
+
+    // Hovering the pinned launcher on the left must NOT open a preview gallery.
+    let left = rig.center(rig.index(Kind::Pinned, "Mail"));
+    rig.pointer(left, PointerEvent::Move);
+    rig.settle(1.0);
+    assert!(rig.host.timers.is_empty(), "left pinned items never arm previews");
+
+    // Hovering the right-hand running icon opens the gallery with a live DWM thumbnail
+    // even when the window is minimized.
+    let right = rig.center(rig.index(Kind::Running, "Mail"));
+    rig.pointer(right, PointerEvent::Move);
+    rig.settle(1.0);
+    rig.fire_timers();
+    rig.settle(0.5);
+    assert!(rig.preview_visible());
+    assert_eq!(thumbnails(&rig), [1]);
 }

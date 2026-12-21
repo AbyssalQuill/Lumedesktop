@@ -43,10 +43,12 @@ const MARGIN: f32 = 8.0;
 pub const MAX_WINDOWS: usize = 48;
 const EMPTY_TITLE: &str = "点击打开窗口";
 
-const CARD_FILL: Color = Color::rgb(0xe4, 0xec, 0xef);
-const TITLE_INK: Color = Color::rgb(0x30, 0x38, 0x3c);
+const CARD_FILL: Color = Color::rgb(0xf4, 0xf6, 0xf9);
+const CARD_BORDER: Color = Color::rgba(0x18, 0x1c, 0x24, 0x1a);
+const TITLE_INK: Color = Color::rgb(0x1c, 0x22, 0x2b);
 const IMAGE_FILL: Color = Color::rgb(0x27, 0x2b, 0x30);
-const EMPTY_FILL: Color = Color::rgb(0xcb, 0xd5, 0xda);
+const EMPTY_FILL: Color = Color::rgb(0xe3, 0xe8, 0xef);
+const CLOSE_SIZE: f32 = 22.0;
 
 type ItemKey = (Kind, String);
 
@@ -80,12 +82,19 @@ pub fn grid(count: usize, room: Size) -> Option<Grid> {
 #[derive(Debug, Clone)]
 struct Card {
     rect: Rect,
+    close: Rect,
     window: WindowId,
     title: String,
     /// Where the picture goes, fitted to the window's shape; `None` draws
     /// the app icon on a plain panel (minimized or vanished windows).
     image: Option<Rect>,
     panel: Rect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PressTarget {
+    Card(WindowId),
+    Close(WindowId),
 }
 
 #[derive(Debug, Clone)]
@@ -100,7 +109,9 @@ struct Open {
     cards: Vec<Card>,
     /// Slide start; NaN until the next frame, `None` when not sliding.
     slide: Option<f64>,
-    pressed: Option<WindowId>,
+    hover_card: Option<WindowId>,
+    hover_close: Option<WindowId>,
+    pressed: Option<PressTarget>,
 }
 
 /// Gallery state owned by a [`Dock`].
@@ -161,15 +172,11 @@ impl Gallery {
 }
 
 impl Dock {
-    /// Items that open a gallery: running apps with windows.
+    /// Items that open a gallery: running apps in the right-hand running
+    /// section only (pinned launcher items on the left never pop previews).
     fn previewable(&self, i: usize) -> bool {
         let item = &self.items[i];
-        !item.windows.is_empty()
-            && match item.kind {
-                Kind::Running => true,
-                Kind::Pinned | Kind::Lume => item.running,
-                _ => false,
-            }
+        !item.windows.is_empty() && item.kind == Kind::Running
     }
 
     /// Follows hover: arms the open timer, keeps or lets go of the open
@@ -252,6 +259,8 @@ impl Dock {
             size: Size::ZERO,
             cards: Vec::new(),
             slide,
+            hover_card: None,
+            hover_close: None,
             pressed: None,
         });
         if self.layout_preview(host) {
@@ -361,10 +370,12 @@ impl Dock {
                     rect.width() - 2.0 * INSET,
                     rect.height() - IMAGE_TOP - INSET,
                 );
+                // Show live DWM thumbnails for minimized windows too (DWM keeps
+                // their last rendered frame in VRAM, matching Windows taskbar).
                 let image = host
                     .apps()
                     .window_size(window.id)
-                    .filter(|s| !window.minimized && s.width > 0.0 && s.height > 0.0)
+                    .filter(|s| s.width > 0.0 && s.height > 0.0)
                     .map(|s| {
                         let fit = (panel.width() / s.width).min(panel.height() / s.height);
                         let (w, h) = (s.width * fit, s.height * fit);
@@ -380,8 +391,15 @@ impl Dock {
                 } else {
                     window.title.clone()
                 };
+                let close = Rect::new(
+                    rect.right() - INSET - CLOSE_SIZE,
+                    rect.y() + (IMAGE_TOP - CLOSE_SIZE) / 2.0,
+                    CLOSE_SIZE,
+                    CLOSE_SIZE,
+                );
                 Card {
                     rect,
+                    close,
                     window: window.id,
                     title,
                     image,
@@ -426,9 +444,18 @@ impl Dock {
         s.clear(open.size, 1.0);
         let icon = open.icon;
         let cards = &open.cards;
+        let hover_card = open.hover_card;
+        let hover_close = open.hover_close;
         s.with_opacity(alpha, |s| {
             for card in cards {
-                draw_card(s, card, icon, alpha);
+                draw_card(
+                    s,
+                    card,
+                    icon,
+                    alpha,
+                    hover_card == Some(card.window),
+                    hover_close == Some(card.window),
+                );
             }
         });
 
@@ -480,7 +507,13 @@ impl Dock {
 
     /// Pointer input on the gallery surface.
     pub(crate) fn preview_pointer(&mut self, host: &mut dyn Host, p: Point, event: PointerEvent) {
-        let hit = self.gallery.open.as_ref().and_then(|o| {
+        let hit_close = self.gallery.open.as_ref().and_then(|o| {
+            o.cards
+                .iter()
+                .find(|c| c.close.contains(p))
+                .map(|c| c.window)
+        });
+        let hit_card = self.gallery.open.as_ref().and_then(|o| {
             o.cards
                 .iter()
                 .find(|c| c.rect.contains(p))
@@ -490,11 +523,27 @@ impl Dock {
             PointerEvent::Move => {
                 self.gallery.inside = true;
                 self.gallery.cancel_leave(host);
+                let changed = self.gallery.open.as_mut().is_some_and(|o| {
+                    let c = o.hover_card != hit_card || o.hover_close != hit_close;
+                    o.hover_card = hit_card;
+                    o.hover_close = hit_close;
+                    c
+                });
+                if changed {
+                    self.present_preview(host);
+                }
             }
             PointerEvent::Leave | PointerEvent::Cancel => {
                 self.gallery.inside = false;
-                if let Some(open) = &mut self.gallery.open {
-                    open.pressed = None;
+                let changed = self.gallery.open.as_mut().is_some_and(|o| {
+                    let c = o.hover_card.is_some() || o.hover_close.is_some();
+                    o.hover_card = None;
+                    o.hover_close = None;
+                    o.pressed = None;
+                    c
+                });
+                if changed {
+                    self.present_preview(host);
                 }
                 if self.gallery.open.is_some() && self.gallery.leave.is_none() {
                     self.gallery.leave = Some(host.set_timer(LEAVE_GRACE));
@@ -502,15 +551,30 @@ impl Dock {
             }
             PointerEvent::Down(Button::Primary) => {
                 if let Some(open) = &mut self.gallery.open {
-                    open.pressed = hit;
+                    open.pressed = hit_close
+                        .map(PressTarget::Close)
+                        .or_else(|| hit_card.map(PressTarget::Card));
                 }
             }
             PointerEvent::Up(Button::Primary) => {
                 let pressed = self.gallery.open.as_mut().and_then(|o| o.pressed.take());
-                if let Some(w) = hit.filter(|w| pressed == Some(*w)) {
-                    self.hide_preview(host);
-                    self.requests.push(crate::DockRequest::HideOverlays);
-                    let _ = host.apps().focus(w);
+                match pressed {
+                    Some(PressTarget::Close(w)) if hit_close == Some(w) => {
+                        host.apps().close(w);
+                        self.drop_preview_window(host, w);
+                    }
+                    Some(PressTarget::Card(w)) if hit_card == Some(w) => {
+                        self.hide_preview(host);
+                        self.requests.push(crate::DockRequest::HideOverlays);
+                        let _ = host.apps().focus(w);
+                    }
+                    _ => {}
+                }
+            }
+            PointerEvent::Up(Button::Secondary | Button::Middle) => {
+                if let Some(w) = hit_card {
+                    host.apps().close(w);
+                    self.drop_preview_window(host, w);
                 }
             }
             PointerEvent::Scroll { dy, .. } if dy != 0.0 => {
@@ -532,43 +596,109 @@ impl Dock {
             _ => {}
         }
     }
+
+    fn drop_preview_window(&mut self, host: &mut dyn Host, w: WindowId) {
+        let empty = if let Some(open) = &mut self.gallery.open {
+            open.windows.retain(|win| win.id != w);
+            open.windows.is_empty()
+        } else {
+            false
+        };
+        if empty {
+            self.hide_preview(host);
+        } else if self.layout_preview(host) {
+            self.present_preview(host);
+        }
+    }
 }
 
-fn draw_card(s: &mut Scene, card: &Card, icon: Option<ImageId>, alpha: f32) {
+fn draw_card(
+    s: &mut Scene,
+    card: &Card,
+    icon: Option<ImageId>,
+    alpha: f32,
+    hovered: bool,
+    close_hovered: bool,
+) {
     let r = card.rect;
     s.push(Op::RoundedRect {
         rect: r,
-        radius: 11.0,
-        fill: CARD_FILL.with_alpha(0.96),
+        radius: 12.0,
+        fill: if hovered {
+            Color::rgb(0xff, 0xff, 0xff).with_alpha(0.98)
+        } else {
+            CARD_FILL.with_alpha(0.96)
+        },
+    });
+    s.push(Op::Stroke {
+        rect: r.outset(-0.5),
+        radius: 11.5,
+        width: 1.0,
+        color: CARD_BORDER,
+        dashed: false,
     });
     let mut title_left = INSET;
     if let Some(image) = icon {
         s.push(Op::Image {
-            rect: Rect::new(r.x() + INSET, r.y() + 13.0, 16.0, 16.0),
+            rect: Rect::new(r.x() + INSET, r.y() + 12.0, 16.0, 16.0),
             image,
         });
-        title_left += 24.0;
+        title_left += 22.0;
     }
+    let title_right = card.close.x() - 4.0;
     s.push(Op::Text {
         rect: Rect::new(
             r.x() + title_left,
             r.y() + 4.0,
-            r.width() - title_left - INSET,
-            34.0,
+            (title_right - (r.x() + title_left)).max(16.0),
+            32.0,
         ),
         text: card.title.clone(),
         style: TextStyle {
-            size: 14.0,
-            weight: 400,
+            size: 13.5,
+            weight: 500,
             color: TITLE_INK,
             align: Align::Start,
             ..TextStyle::default()
         },
     });
+    // Close ("×") button at top-right of every card.
+    let cb = card.close;
+    let close_bg = if close_hovered {
+        Color::rgb(0xe5, 0x39, 0x35)
+    } else if hovered {
+        Color::rgba(0x18, 0x1c, 0x24, 0x18)
+    } else {
+        Color::rgba(0x18, 0x1c, 0x24, 0x0b)
+    };
+    let close_fg = if close_hovered {
+        Color::WHITE
+    } else {
+        Color::rgb(0x4a, 0x52, 0x60)
+    };
+    s.push(Op::RoundedRect {
+        rect: cb,
+        radius: cb.width() / 2.0,
+        fill: close_bg,
+    });
+    let c = cb.center();
+    let d = 4.2;
+    for (a, b) in [
+        (Point::new(c.x - d, c.y - d), Point::new(c.x + d, c.y + d)),
+        (Point::new(c.x + d, c.y - d), Point::new(c.x - d, c.y + d)),
+    ] {
+        s.push(Op::Line {
+            from: a,
+            to: b,
+            width: 1.6,
+            color: close_fg,
+            round: true,
+        });
+    }
     if let Some(rect) = card.image {
         s.push(Op::RoundedRect {
             rect,
-            radius: 5.0,
+            radius: 6.0,
             fill: IMAGE_FILL,
         });
         s.push(Op::Thumbnail {
@@ -580,7 +710,7 @@ fn draw_card(s: &mut Scene, card: &Card, icon: Option<ImageId>, alpha: f32) {
         let p = card.panel;
         s.push(Op::RoundedRect {
             rect: p,
-            radius: 5.0,
+            radius: 6.0,
             fill: EMPTY_FILL,
         });
         if let Some(image) = icon {

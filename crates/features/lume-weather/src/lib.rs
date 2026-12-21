@@ -378,7 +378,14 @@ impl Content for WeatherContent {
     }
 
     fn open(panel: &Path) -> Self {
-        Self::read(with_suffix(panel, ".look"))
+        let look = with_suffix(panel, ".look");
+        if look.exists() {
+            Self::read(look)
+        } else {
+            let mut w = Self::read(panel.to_path_buf());
+            w.file = look;
+            w
+        }
     }
 
     fn fresh(panel: &Path) -> Self {

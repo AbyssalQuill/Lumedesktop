@@ -5,10 +5,12 @@
 use std::path::PathBuf;
 
 use crate::islands::Islands;
+use crate::settings::{SettingsAction, SettingsWindow, Snapshot as SettingsSnapshot, Tab as SettingsTab};
+use crate::tray_popup::TrayPopup;
 use crate::widgets::Widgets;
 use lume_config::Loaded;
 use lume_control_center::{ControlCenter, ControlCenterConfig};
-use lume_dock::{Dock, DockConfig, DockRequest, PlateMaterial, Preferences, TaskbarChoice};
+use lume_dock::{Dock, DockConfig, DockRequest, PlateMaterial, Preferences, SummonMode, TaskbarChoice};
 use lume_geometry::Rect;
 use lume_launchpad::{Anchor, Launchpad, LaunchpadConfig, LaunchpadRequest};
 use lume_platform::{App, Event, Host, HotkeyId, Menu, MenuItem, Monitor, MonitorId};
@@ -18,20 +20,28 @@ use lume_wallpaper::Wallpaper;
 
 /// Token for the wallpaper file picker.
 const WALLPAPER_PICK: u32 = 0x3A11;
-/// Token for the notification-area icon's menu, and its one item.
+/// Token for the notification-area icon's menu, and its items.
 const APP_ICON: u32 = 0x1C0;
+const OPEN_SETTINGS: u32 = 1;
 const QUIT: u32 = 2;
 
-/// Lume's notification-area menu. The original's "打开 Lume" and
-/// "导出诊断报告" join it with the settings window (milestone 10).
+/// Lume's notification-area menu.
 fn app_icon_menu() -> Menu {
     Menu {
         shell_item: None,
-        items: vec![MenuItem::Action {
-            id: QUIT,
-            label: "退出 Lume".into(),
-            checked: false,
-        }],
+        items: vec![
+            MenuItem::Action {
+                id: OPEN_SETTINGS,
+                label: "打开 Lume 设置".into(),
+                checked: false,
+            },
+            MenuItem::Separator,
+            MenuItem::Action {
+                id: QUIT,
+                label: "退出 Lume".into(),
+                checked: false,
+            },
+        ],
     }
 }
 
@@ -106,6 +116,8 @@ pub struct Shell {
     /// The dock's collection popup (the same feature, compact).
     collections: Launchpad,
     control_center: ControlCenter,
+    tray_popup: TrayPopup,
+    settings: SettingsWindow,
     islands: Islands,
     widgets: Widgets,
     wallpaper: Wallpaper,
@@ -131,6 +143,8 @@ impl Shell {
                 lume_dock::prefs::Shelf::default(),
             ),
             control_center: ControlCenter::new(ControlCenterConfig::default()),
+            tray_popup: TrayPopup::default(),
+            settings: SettingsWindow::default(),
             islands: Islands::new(data_dir),
             widgets: Widgets::new(data_dir),
             wallpaper: Wallpaper::new(wallpaper_root(data_dir, &lume_exe)),
@@ -281,18 +295,276 @@ impl Shell {
         self.share_marks();
     }
 
-    /// The menu marks the docks show for the island and the taskbar.
-    fn share_marks(&mut self) {
-        let island = self.islands.is_on();
+    fn taskbar_marks(&self) -> [bool; 3] {
         let t = &self.taskbar.state;
         let hidden = t.enabled && t.auto_hide_taskbar;
         let fully = hidden && t.hide_behavior == HideBehavior::FullyHidden;
-        let marks = [
+        [
             hidden && !fully,
             fully,
-            // A fully hidden taskbar has no look to change.
             t.enabled && t.transparent_taskbar && !fully,
-        ];
+        ]
+    }
+
+    fn settings_snapshot(&self) -> SettingsSnapshot {
+        SettingsSnapshot {
+            dock: self.prefs.clone(),
+            widgets: self.widgets.summaries(),
+            island_on: self.islands.is_on(),
+            island_display: self.islands.display().clone(),
+            island_messages: self.islands.messages().clone(),
+            taskbar: self.taskbar_marks(),
+        }
+    }
+
+    fn open_settings(&mut self, host: &mut dyn Host, tab: SettingsTab) {
+        self.launchpad.close(host);
+        self.collections.close(host);
+        self.control_center.close(host);
+        self.tray_popup.close(host);
+        let snap = self.settings_snapshot();
+        self.settings.open(host, tab, &snap);
+        for dock in &mut self.docks {
+            dock.set_lume_open(host, true);
+        }
+    }
+
+    fn refresh_settings(&mut self, host: &mut dyn Host) {
+        if self.settings.is_open() {
+            let snap = self.settings_snapshot();
+            self.settings.draw(host, &snap);
+        }
+    }
+
+    fn apply_settings_action(&mut self, host: &mut dyn Host, action: SettingsAction) {
+        let mut dock_changed = false;
+        match action {
+            SettingsAction::ToggleDockEnabled => {
+                self.prefs.enabled = !self.prefs.enabled;
+                if !self.prefs.enabled {
+                    self.end_summon(host);
+                }
+                dock_changed = true;
+            }
+            SettingsAction::ToggleReserveWorkArea => {
+                self.prefs.reserve_work_area = !self.prefs.reserve_work_area;
+                if self.prefs.reserve_work_area {
+                    self.prefs.summon_enabled = false;
+                }
+                self.register_summon(host);
+                dock_changed = true;
+            }
+            SettingsAction::ToggleDockOnTop => {
+                self.prefs.on_top = !self.prefs.on_top;
+                dock_changed = true;
+            }
+            SettingsAction::ToggleEdgeSummon => {
+                let on = !(self.prefs.summon_enabled && self.prefs.summon_mode == SummonMode::Edge);
+                self.prefs.summon_enabled = on;
+                self.prefs.summon_mode = if on {
+                    SummonMode::Edge
+                } else {
+                    SummonMode::Shortcut
+                };
+                if on {
+                    self.prefs.reserve_work_area = false;
+                    self.prefs.on_top = false;
+                } else {
+                    self.end_summon(host);
+                }
+                self.register_summon(host);
+                dock_changed = true;
+            }
+            SettingsAction::ToggleDockAnimation => {
+                self.prefs.animation = !self.prefs.animation;
+                dock_changed = true;
+            }
+            SettingsAction::ToggleShowRunning => {
+                self.prefs.show_running = !self.prefs.show_running;
+                dock_changed = true;
+            }
+            SettingsAction::ToggleRunningPreview => {
+                self.prefs.running_preview = !self.prefs.running_preview;
+                dock_changed = true;
+            }
+            SettingsAction::ToggleStartMenu => {
+                self.prefs.show_start_menu = !self.prefs.show_start_menu;
+                dock_changed = true;
+            }
+            SettingsAction::ToggleTray => {
+                self.prefs.show_notification_area = !self.prefs.show_notification_area;
+                dock_changed = true;
+            }
+            SettingsAction::ToggleControlCenter => {
+                self.prefs.control_center = !self.prefs.control_center;
+                dock_changed = true;
+            }
+            SettingsAction::ToggleReflection => {
+                self.prefs.reflection = !self.prefs.reflection;
+                dock_changed = true;
+            }
+            SettingsAction::SetDockMaterial(m) => {
+                self.prefs.set_material(m);
+                dock_changed = true;
+            }
+            SettingsAction::SetDockEdge(e) => {
+                self.prefs.edge = e;
+                dock_changed = true;
+            }
+            SettingsAction::StepDockScale(d) => {
+                self.prefs.icon_scale =
+                    (self.prefs.icon_scale as i32 + d).clamp(50, 120) as u32;
+                dock_changed = true;
+            }
+            SettingsAction::StepDockSpacing(d) => {
+                self.prefs.icon_spacing =
+                    (self.prefs.icon_spacing as i32 + d).clamp(4, 24) as u32;
+                dock_changed = true;
+            }
+            SettingsAction::StepDockOffset(d) => {
+                self.prefs.bottom_offset =
+                    (self.prefs.bottom_offset as i32 + d).clamp(0, 160) as u32;
+                dock_changed = true;
+            }
+            SettingsAction::StepLaunchpadScale(d) => {
+                self.prefs.launchpad_scale =
+                    (self.prefs.launchpad_scale as i32 + d).clamp(60, 130) as u32;
+                dock_changed = true;
+            }
+            SettingsAction::StepLaunchpadIconScale(d) => {
+                self.prefs.launchpad_icon_scale =
+                    (self.prefs.launchpad_icon_scale as i32 + d).clamp(70, 130) as u32;
+                dock_changed = true;
+            }
+            SettingsAction::ToggleWidget(idx) => {
+                self.widgets.toggle(host, idx);
+                self.share_marks();
+            }
+            SettingsAction::CreateWidgetCopy(idx) => {
+                self.widgets.create_copy(host, idx);
+            }
+            SettingsAction::CycleWidgetMaterial(idx) => {
+                let cur = self
+                    .widgets
+                    .summaries()
+                    .get(idx)
+                    .map_or(lume_widget::WidgetMaterial::None, |(_, _, i)| i.material);
+                let mut next = crate::settings::next_material(cur);
+                // Some widgets don't support Solid; skip straight to None if unchanged.
+                self.widgets.set_material(host, idx, next);
+                let after = self
+                    .widgets
+                    .summaries()
+                    .get(idx)
+                    .map_or(cur, |(_, _, i)| i.material);
+                if after == cur {
+                    next = crate::settings::next_material(next);
+                    self.widgets.set_material(host, idx, next);
+                }
+            }
+            SettingsAction::StepWidgetStyle(idx, delta) => {
+                if let Some((_, _, info)) = self.widgets.summaries().get(idx)
+                    && !info.styles.is_empty()
+                {
+                    let len = info.styles.len() as isize;
+                    let next = (info.style_index as isize + delta as isize).rem_euclid(len) as usize;
+                    self.widgets.set_style_index(host, idx, next);
+                }
+            }
+            SettingsAction::ToggleWidgetLock(idx) => {
+                let locked = self
+                    .widgets
+                    .summaries()
+                    .get(idx)
+                    .is_some_and(|(_, _, i)| i.locked);
+                self.widgets.set_locked(idx, !locked);
+            }
+            SettingsAction::AdjustWidgetExtra(idx, delta) => {
+                self.widgets.adjust_extra(host, idx, delta);
+            }
+            SettingsAction::ToggleIsland => {
+                self.islands.toggle(host);
+                self.share_marks();
+            }
+            SettingsAction::ToggleIslandAllScreens => {
+                self.islands.update_display(host, |d| {
+                    d.screen = if d.screen == 0 { -1 } else { 0 };
+                });
+            }
+            SettingsAction::ToggleIslandAutoHide => {
+                self.islands.update_display(host, |d| d.auto_hide = !d.auto_hide);
+            }
+            SettingsAction::ToggleIslandHoverExpand => {
+                self.islands
+                    .update_display(host, |d| d.hover_expand = !d.hover_expand);
+            }
+            SettingsAction::ToggleIslandTopmost => {
+                self.islands.update_display(host, |d| d.topmost = !d.topmost);
+            }
+            SettingsAction::ToggleIslandQq => {
+                self.islands
+                    .update_messages(host, |m| m.preferences.messages_qq = !m.preferences.messages_qq);
+            }
+            SettingsAction::ToggleIslandWechat => {
+                self.islands.update_messages(host, |m| {
+                    m.preferences.messages_wechat = !m.preferences.messages_wechat;
+                });
+            }
+            SettingsAction::ToggleIslandPreview => {
+                self.islands.update_messages(host, |m| {
+                    m.preferences.message_preview = !m.preferences.message_preview;
+                });
+            }
+            SettingsAction::SetIslandMaterial(m) => {
+                self.islands.update_display(host, |d| d.material = m);
+            }
+            SettingsAction::SetIslandSize(s) => {
+                self.islands.update_display(host, |d| d.size = s);
+            }
+            SettingsAction::SetIslandShape(s) => {
+                self.islands.update_display(host, |d| d.shape = s);
+            }
+            SettingsAction::Taskbar(choice) => self.taskbar_choice(host, choice),
+            SettingsAction::ChooseWallpaper => {
+                let primary = host
+                    .monitors()
+                    .into_iter()
+                    .find(|m| m.primary)
+                    .or_else(|| host.monitors().into_iter().next());
+                if let Some(mon) = primary {
+                    let owner = self
+                        .docks
+                        .first()
+                        .and_then(Dock::surface)
+                        .unwrap_or(lume_platform::SurfaceId(1));
+                    self.wallpaper_for = Some(mon.identity);
+                    host.pick_files(owner, false, "选择壁纸（图片或视频）", WALLPAPER_PICK);
+                }
+            }
+            SettingsAction::ClearWallpaper => {
+                if let Some(mon) = host
+                    .monitors()
+                    .into_iter()
+                    .find(|m| m.primary)
+                    .or_else(|| host.monitors().into_iter().next())
+                {
+                    self.wallpaper.set(host, &mon.identity, None);
+                }
+            }
+        }
+        if dock_changed {
+            self.prefs = self.prefs.clone().normalized();
+            self.share_prefs(host, None);
+            self.register_summon(host);
+            self.arrange(host);
+        }
+        self.refresh_settings(host);
+    }
+
+    /// The menu marks the docks show for the island and the taskbar.
+    fn share_marks(&mut self) {
+        let island = self.islands.is_on();
+        let marks = self.taskbar_marks();
         let widgets = self.widgets.marks();
         for dock in &mut self.docks {
             dock.set_island(island);
@@ -385,9 +657,11 @@ impl Shell {
             return;
         }
         for dock in &mut self.docks {
-            dock.set_summoned(host, false);
+            dock.retract(host);
         }
-        host.watch_outside_clicks(false);
+        if !self.tray_popup.is_open() {
+            host.watch_outside_clicks(false);
+        }
     }
 
     fn handle(&mut self, host: &mut dyn Host, from: usize, requests: Vec<DockRequest>) {
@@ -401,29 +675,28 @@ impl Shell {
                     self.share_prefs(host, Some(from));
                     self.register_summon(host);
                     if !self.prefs.enabled {
-                        // "关闭 Dock": nothing else runs yet, so the shell ends.
                         self.end_summon(host);
-                        self.arrange(host);
-                        host.quit();
-                        return;
                     }
                     self.arrange(host);
                 }
                 DockRequest::ToggleLaunchpad { plate } => {
                     if let Some(anchor) = self.anchor(from, plate) {
                         self.collections.close(host);
+                        self.tray_popup.close(host);
                         self.launchpad.toggle(host, anchor);
                     }
                 }
                 DockRequest::ToggleCollection { id, anchor } => {
                     if let Some(at) = self.anchor(from, anchor) {
                         self.launchpad.close(host);
+                        self.tray_popup.close(host);
                         self.collections.toggle_collection(host, at, &id);
                     }
                 }
                 DockRequest::RenameCollection { id, anchor } => {
                     if let Some(at) = self.anchor(from, anchor) {
                         self.launchpad.close(host);
+                        self.tray_popup.close(host);
                         self.collections.rename_in_popup(host, at, &id);
                     }
                 }
@@ -431,6 +704,7 @@ impl Shell {
                     if let Some(at) = self.anchor(from, anchor) {
                         self.launchpad.close(host);
                         self.collections.close(host);
+                        self.tray_popup.close(host);
                         self.control_center.toggle(
                             host,
                             lume_control_center::Anchor {
@@ -441,12 +715,33 @@ impl Shell {
                         );
                     }
                 }
+                DockRequest::ToggleTray { anchor, toward } => {
+                    if let Some(at) = self.anchor(from, anchor) {
+                        self.launchpad.close(host);
+                        self.collections.close(host);
+                        self.control_center.close(host);
+                        self.tray_popup.toggle(host, at.work_area, anchor, toward);
+                    }
+                }
                 DockRequest::HideOverlays => {
                     self.end_summon(host);
                     self.launchpad.close(host);
                     self.collections.close(host);
                     self.control_center.close(host);
+                    self.tray_popup.close(host);
                 }
+                DockRequest::EndSummon => {
+                    if !self.launchpad.is_open()
+                        && !self.collections.is_open()
+                        && !self.control_center.is_open()
+                        && !self.settings.is_open()
+                        && !self.tray_popup.is_open()
+                    {
+                        self.end_summon(host);
+                    }
+                }
+                DockRequest::OpenManager => self.open_settings(host, SettingsTab::Widgets),
+                DockRequest::OpenSettings => self.open_settings(host, SettingsTab::Dock),
                 DockRequest::ChooseWallpaper => {
                     let dock = &self.docks[from];
                     if let (Some(surface), Some(monitor)) = (dock.surface(), dock.monitor()) {
@@ -468,8 +763,6 @@ impl Shell {
                     self.share_marks();
                 }
                 DockRequest::Taskbar(choice) => self.taskbar_choice(host, choice),
-                // The manager window is a later roadmap step.
-                other => eprintln!("[lume] not available yet: {other:?}"),
             }
         }
     }
@@ -492,14 +785,6 @@ impl App for Shell {
             }
             loaded => loaded.value(),
         };
-        if !prefs.enabled {
-            eprintln!(
-                "[lume] the dock is switched off in {}",
-                self.prefs_path.display()
-            );
-            host.quit();
-            return;
-        }
         self.prefs = prefs.normalized();
         host.show_app_icon(&app_icon_menu(), APP_ICON);
         self.launchpad = Launchpad::new(launchpad_config(&self.prefs), self.prefs.shelf.clone());
@@ -524,18 +809,23 @@ impl App for Shell {
             }
             Event::OutsideClick => {
                 self.end_summon(host);
-                return;
             }
             Event::EdgeTouched { monitor } => {
                 self.edge_summon(host, *monitor);
                 return;
             }
             Event::MonitorsChanged => self.arrange(host),
+            Event::AppIconOpened => {
+                self.open_settings(host, SettingsTab::Widgets);
+                return;
+            }
             Event::Menu {
                 token: APP_ICON,
                 item,
             } => {
-                if *item == Some(QUIT) {
+                if *item == Some(OPEN_SETTINGS) {
+                    self.open_settings(host, SettingsTab::Widgets);
+                } else if *item == Some(QUIT) {
                     host.quit();
                 }
                 return;
@@ -566,9 +856,30 @@ impl App for Shell {
         self.collections.event(host, event);
         self.launchpad_requests(host, true);
         self.control_center.event(host, event);
-        self.islands.event(host, event);
-        if self.widgets.event(host, event) {
+        self.tray_popup.event(host, event);
+        if self.settings.is_open() {
+            let snap = self.settings_snapshot();
+            let changed = self.settings.event(host, event, &snap);
+            if changed && !self.settings.is_open() {
+                for dock in &mut self.docks {
+                    dock.set_lume_open(host, false);
+                }
+            }
+            let actions = self.settings.take_actions();
+            for act in actions {
+                self.apply_settings_action(host, act);
+            }
+        }
+        if self.islands.event(host, event) {
+            self.open_settings(host, SettingsTab::Island);
+        }
+        let (marks_changed, widget_settings) = self.widgets.event(host, event);
+        if marks_changed {
             self.share_marks();
+            self.refresh_settings(host);
+        }
+        if widget_settings {
+            self.open_settings(host, SettingsTab::Widgets);
         }
         if *event == Event::Exit && self.prefs.enabled {
             let _ = lume_config::save(&self.prefs_path, &self.prefs);
@@ -962,7 +1273,7 @@ mod tests {
                 enabled: true,
                 screen: 0,
                 summon_enabled: true,
-                summon_mode: lume_dock::SummonMode::Edge,
+                summon_mode: SummonMode::Edge,
                 ..Preferences::default()
             },
         );
@@ -1093,5 +1404,119 @@ mod tests {
 
         shell.handle(&mut host, 0, vec![DockRequest::HideOverlays]);
         assert!(!shell.launchpad.is_open() && !shell.collections.is_open());
+    }
+
+    #[test]
+    fn shell_stays_running_when_dock_is_disabled() {
+        let dir = temp("dock-off");
+        write(
+            &dir,
+            &Preferences {
+                enabled: false,
+                ..Preferences::default()
+            },
+        );
+        let mut host = HeadlessHost::new();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+        assert!(!host.quit, "tray icon and other modules stay alive");
+        assert!(host.app_icon.is_some());
+        assert_eq!(docks_on_screen(&host), 0);
+    }
+
+    #[test]
+    fn outside_click_reaches_widgets_while_ending_summon() {
+        let dir = temp("outside-click-widgets");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut host = HeadlessHost::new();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+        // Enable calendar (index 1) and open its month picker by clicking the title.
+        shell.handle(&mut host, 0, vec![DockRequest::ToggleWidget(1)]);
+        let cal_id = host.surface("calendar").expect("calendar surface").0;
+        shell.event(
+            &mut host,
+            &Event::Pointer {
+                surface: cal_id,
+                position: Point::new(80.0, 20.0),
+                event: lume_platform::PointerEvent::Down(lume_platform::Button::Primary),
+                modifiers: lume_platform::Modifiers::default(),
+            },
+        );
+        shell.event(
+            &mut host,
+            &Event::Pointer {
+                surface: cal_id,
+                position: Point::new(80.0, 20.0),
+                event: lume_platform::PointerEvent::Up(lume_platform::Button::Primary),
+                modifiers: lume_platform::Modifiers::default(),
+            },
+        );
+        if host.surface("calendar-picker").is_some_and(|(_, s)| s.visible) {
+            shell.event(&mut host, &Event::OutsideClick);
+            assert!(
+                host.surface("calendar-picker")
+                    .is_none_or(|(_, s)| !s.visible),
+                "OutsideClick must reach widgets to close calendar picker"
+            );
+        }
+    }
+
+    #[test]
+    fn settings_window_opens_and_widget_surfaces_become_visible() {
+        let dir = temp("settings-and-widgets");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut host = HeadlessHost::new();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+
+        // Enabling widgets creates visible surfaces (regression check for missing set_visible).
+        shell.handle(&mut host, 0, vec![DockRequest::ToggleWidget(0)]); // clock
+        shell.handle(&mut host, 0, vec![DockRequest::ToggleWidget(1)]); // calendar
+        shell.handle(&mut host, 0, vec![DockRequest::ToggleWidget(4)]); // almanac
+        assert!(host.surface("clock").is_some_and(|(_, s)| s.visible));
+        assert!(host.surface("calendar").is_some_and(|(_, s)| s.visible));
+        assert!(host.surface("almanac").is_some_and(|(_, s)| s.visible));
+
+        // Open native light-mode settings window via DockRequest::OpenManager.
+        shell.handle(&mut host, 0, vec![DockRequest::OpenManager]);
+        assert!(shell.settings.is_open());
+        assert!(host.surface("settings").is_some_and(|(_, s)| s.visible));
+
+        // Escape closes settings cleanly.
+        let sid = host.surface("settings").unwrap().0;
+        shell.event(
+            &mut host,
+            &Event::Key {
+                surface: sid,
+                key: lume_platform::Key::Escape,
+                modifiers: lume_platform::Modifiers::default(),
+            },
+        );
+        assert!(!shell.settings.is_open());
+    }
+
+    #[test]
+    fn tray_popup_toggles_and_closes_on_hide_overlays() {
+        let dir = temp("tray-popup");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut host = HeadlessHost::new();
+        let mut shell = Shell::new(&dir, "lume.exe".into());
+        shell.start(&mut host);
+
+        let anchor = Rect::new(900.0, 990.0, 48.0, 48.0);
+        shell.handle(
+            &mut host,
+            0,
+            vec![DockRequest::ToggleTray {
+                anchor,
+                toward: lume_platform::Side::Above,
+            }],
+        );
+        assert!(shell.tray_popup.is_open());
+        assert!(host.surface("tray-popup").is_some_and(|(_, s)| s.visible));
+
+        shell.handle(&mut host, 0, vec![DockRequest::HideOverlays]);
+        assert!(!shell.tray_popup.is_open());
     }
 }

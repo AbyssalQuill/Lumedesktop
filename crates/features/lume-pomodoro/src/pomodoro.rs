@@ -497,6 +497,25 @@ impl Content for Pomodoro {
         self.save();
     }
 
+    fn extra_param(&self) -> Option<(&'static str, i32, &'static str)> {
+        Some(("专注时长", self.timer.settings().focus as i32, " 分钟"))
+    }
+
+    fn adjust_extra(&mut self, delta: i32) -> bool {
+        let mut s = *self.timer.settings();
+        let next = (s.focus + i64::from(delta) * 5).clamp(5, 120);
+        if next == s.focus {
+            return false;
+        }
+        s.focus = next;
+        let completed = self.timer.completed();
+        let mut t = Timer::new(s);
+        t.set_completed(completed);
+        self.timer = t;
+        self.save();
+        true
+    }
+
     fn open(panel: &Path) -> Self {
         Self::read(Self::file_for(panel))
     }

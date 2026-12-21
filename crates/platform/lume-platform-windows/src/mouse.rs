@@ -29,7 +29,7 @@ pub const WM_OUTSIDE_CLICK: u32 = WM_APP + 3;
 pub const WM_EDGE: u32 = WM_APP + 4;
 /// The rest before a band beside the taskbar counts.
 pub const TIMER_EDGE: usize = 3;
-const EDGE_DWELL_MS: u32 = 150;
+const EDGE_DWELL_MS: u32 = 55;
 
 #[derive(Debug, Default)]
 struct State {

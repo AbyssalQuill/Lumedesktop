@@ -1,8 +1,9 @@
 //! Monitor enumeration.
 //!
-//! Coordinates: Lume's logical pixels are a monitor's physical pixels
-//! divided by that monitor's scale, including its origin. Conversions pick
-//! the monitor a rect lies on, so they are exact inside one monitor.
+//! Coordinates: each monitor keeps its physical origin `(x, y)` in logical
+//! space and divides its own size and work-area offset by its scale. Since
+//! physical monitor rects are disjoint and `scale >= 1.0`, the resulting
+//! logical rects are strictly disjoint even across mixed-DPI monitors.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -223,8 +224,8 @@ pub fn enumerate() -> Vec<Display> {
             let work_physical = rect_from(info.monitorInfo.rcWork);
             let logical = |r: Rect| {
                 Rect::new(
-                    r.x() / scale.0,
-                    r.y() / scale.0,
+                    physical.x() + (r.x() - physical.x()) / scale.0,
+                    physical.y() + (r.y() - physical.y()) / scale.0,
                     r.width() / scale.0,
                     r.height() / scale.0,
                 )
@@ -265,9 +266,17 @@ pub fn display_for(displays: &[Display], r: Rect) -> Option<&Display> {
 
 /// Logical rect → physical rect on its display.
 pub fn to_physical(displays: &[Display], r: Rect) -> (Rect, f32) {
-    let k = display_for(displays, r).map_or(1.0, |d| d.info.scale.0);
+    let Some(d) = display_for(displays, r) else {
+        return (r, 1.0);
+    };
+    let k = d.info.scale.0;
     (
-        Rect::new(r.x() * k, r.y() * k, r.width() * k, r.height() * k),
+        Rect::new(
+            d.physical.x() + (r.x() - d.info.bounds.x()) * k,
+            d.physical.y() + (r.y() - d.info.bounds.y()) * k,
+            r.width() * k,
+            r.height() * k,
+        ),
         k,
     )
 }
@@ -275,10 +284,61 @@ pub fn to_physical(displays: &[Display], r: Rect) -> (Rect, f32) {
 /// Physical screen point → logical point, by the display it is on.
 pub fn to_logical_point(displays: &[Display], x: i32, y: i32) -> lume_geometry::Point {
     let (px, py) = (x as f32, y as f32);
-    let k = displays
+    let Some(d) = displays
         .iter()
         .find(|d| d.physical.contains(lume_geometry::Point::new(px, py)))
         .or_else(|| displays.iter().find(|d| d.info.primary))
-        .map_or(1.0, |d| d.info.scale.0);
-    lume_geometry::Point::new(px / k, py / k)
+        .or(displays.first())
+    else {
+        return lume_geometry::Point::new(px, py);
+    };
+    let k = d.info.scale.0;
+    lume_geometry::Point::new(
+        d.info.bounds.x() + (px - d.physical.x()) / k,
+        d.info.bounds.y() + (py - d.physical.y()) / k,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_display(id: u64, physical: Rect, scale: f32, primary: bool) -> Display {
+        let bounds = Rect::new(
+            physical.x(),
+            physical.y(),
+            physical.width() / scale,
+            physical.height() / scale,
+        );
+        Display {
+            physical,
+            work: physical,
+            info: Monitor {
+                id: MonitorId(id),
+                identity: id.to_string(),
+                bounds,
+                work_area: bounds,
+                scale: Scale(scale),
+                primary,
+            },
+        }
+    }
+
+    #[test]
+    fn mixed_dpi_monitors_never_overlap_and_round_trip() {
+        // 1080p@100% primary next to 4K@200% secondary.
+        let displays = [
+            make_display(1, Rect::new(0.0, 0.0, 1920.0, 1080.0), 1.0, true),
+            make_display(2, Rect::new(1920.0, 0.0, 3840.0, 2160.0), 2.0, false),
+        ];
+        // Secondary left half (logical x=2020) must map to secondary, not primary.
+        let logical = Rect::new(2020.0, 100.0, 400.0, 60.0);
+        let (phys, k) = to_physical(&displays, logical);
+        assert_eq!(k, 2.0);
+        assert_eq!(phys, Rect::new(2120.0, 200.0, 800.0, 120.0));
+        assert_eq!(
+            to_logical_point(&displays, 2120, 200),
+            lume_geometry::Point::new(2020.0, 100.0)
+        );
+    }
 }

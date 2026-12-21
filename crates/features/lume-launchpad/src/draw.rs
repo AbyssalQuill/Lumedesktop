@@ -469,7 +469,7 @@ impl Launchpad {
     ) {
         let r = self.icon_rect(slot, index);
         let entry = self.entry(index).clone();
-        let px = (r.width() * self.pixel_scale).round() as u32;
+        let px = ((r.width() * self.pixel_scale).round() as u32).clamp(128, 256);
         match &entry.kind {
             EntryKind::Collection { id, preview } => {
                 // A frosted tile with up to four member icons, so it never

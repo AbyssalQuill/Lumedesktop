@@ -8,8 +8,8 @@ use lume_platform::Monitor;
 fn physical_bounds(m: &Monitor) -> Rect {
     let k = m.scale.0;
     Rect::new(
-        m.bounds.x() * k,
-        m.bounds.y() * k,
+        m.bounds.x(),
+        m.bounds.y(),
         m.bounds.width() * k,
         m.bounds.height() * k,
     )
@@ -25,16 +25,28 @@ fn nearest(monitors: &[Monitor], inside: impl Fn(&Monitor) -> bool) -> Option<&M
 
 /// A saved physical point → logical, by the monitor it is on.
 pub fn to_logical(monitors: &[Monitor], physical: Point) -> Point {
-    let k = nearest(monitors, |m| physical_bounds(m).contains(physical)).map_or(1.0, |m| m.scale.0);
-    Point::new(physical.x / k, physical.y / k)
+    let Some(m) = nearest(monitors, |m| physical_bounds(m).contains(physical)) else {
+        return physical;
+    };
+    let k = m.scale.0;
+    Point::new(
+        m.bounds.x() + (physical.x - m.bounds.x()) / k,
+        m.bounds.y() + (physical.y - m.bounds.y()) / k,
+    )
 }
 
 /// A logical point → physical for saving, rounded like the original's
 /// integers and kept in its range.
 pub fn to_physical(monitors: &[Monitor], logical: Point) -> (i32, i32) {
-    let k = nearest(monitors, |m| m.bounds.contains(logical)).map_or(1.0, |m| m.scale.0);
-    let clamp = |v: f32| (v * k).round().clamp(-32768.0, 32767.0) as i32;
-    (clamp(logical.x), clamp(logical.y))
+    let clamp = |v: f32| v.round().clamp(-32768.0, 32767.0) as i32;
+    let Some(m) = nearest(monitors, |m| m.bounds.contains(logical)) else {
+        return (clamp(logical.x), clamp(logical.y));
+    };
+    let k = m.scale.0;
+    (
+        clamp(m.bounds.x() + (logical.x - m.bounds.x()) * k),
+        clamp(m.bounds.y() + (logical.y - m.bounds.y()) * k),
+    )
 }
 
 /// The part that must stay on some screen to be grabbed again: 32 DIP or
@@ -169,6 +181,16 @@ mod tests {
         assert_eq!(
             to_logical(&screens, Point::new(2000.0, 10.0)),
             Point::new(2000.0, 10.0)
+        );
+        // 100 % primary next to a 200 % secondary at physical x 1920.
+        let mixed = [monitor(0.0, 1.0, true), monitor(1920.0, 2.0, false)];
+        assert_eq!(
+            to_logical(&mixed, Point::new(2120.0, 200.0)),
+            Point::new(2020.0, 100.0)
+        );
+        assert_eq!(
+            to_physical(&mixed, Point::new(2020.0, 100.0)),
+            (2120, 200)
         );
     }
 

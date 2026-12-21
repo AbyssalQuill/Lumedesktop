@@ -13,15 +13,15 @@ use lume_material::acrylic::{self, AcrylicSettings, Pane};
 use lume_material::{GlassConstants, GlassKind, Lens, Optics};
 use lume_platform::{Layer, SurfaceId, SurfaceSpec};
 use lume_scene::{Material, Op, Optics as SceneOptics, Scene};
-use windows::Win32::Foundation::{COLORREF, HWND, RECT};
+use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, RECT, SIZE};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use windows::Win32::Graphics::DirectComposition::{
     IDCompositionEffectGroup, IDCompositionSurface, IDCompositionTarget, IDCompositionVisual,
 };
 use windows::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
-    DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DwmRegisterThumbnail, DwmUnregisterThumbnail,
-    DwmUpdateThumbnailProperties,
+    DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DwmQueryThumbnailSourceSize,
+    DwmRegisterThumbnail, DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -30,10 +30,11 @@ use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GWLP_USERDATA, HWND_TOPMOST, LWA_ALPHA, SW_HIDE,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetLayeredWindowAttributes,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DestroyWindow, GWLP_USERDATA, HWND_NOTOPMOST, HWND_TOPMOST, LWA_ALPHA,
+    SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetLayeredWindowAttributes,
+    SetPropW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows_core::{Result, w};
 
@@ -216,6 +217,7 @@ impl Surface {
         unsafe {
             SetLayeredWindowAttributes(visual, COLORREF(0), 255, LWA_ALPHA)?;
             SetWindowLongPtrW(visual, GWLP_USERDATA, id.0 as isize);
+            let _ = SetPropW(visual, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
         }
         // Keyboard surfaces take focus when clicked or asked to.
         let activate = if spec.keyboard {
@@ -243,6 +245,7 @@ impl Surface {
             unsafe {
                 SetLayeredWindowAttributes(hwnd, COLORREF(0), 1, LWA_ALPHA)?;
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, id.0 as isize);
+                let _ = SetPropW(hwnd, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
             }
             Some(hwnd)
         } else {
@@ -352,7 +355,7 @@ impl Surface {
         let after = if layer == Layer::Overlay {
             Some(HWND_TOPMOST)
         } else {
-            None
+            Some(HWND_NOTOPMOST)
         };
         unsafe {
             let _ = SetWindowPos(
@@ -364,6 +367,17 @@ impl Surface {
                 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
             );
+            if let Some(input) = self.input {
+                let _ = SetWindowPos(
+                    input,
+                    after,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
         }
         if layer == Layer::Desktop {
             crate::zorder::above_desktop(self.visual);
@@ -656,12 +670,26 @@ impl Surface {
             }) else {
                 continue;
             };
-            let (x, y, w, h) = px(Rect::new(
+            let (mut x, mut y, mut w, mut h) = px(Rect::new(
                 rect.x() * k,
                 rect.y() * k,
                 rect.width() * k,
                 rect.height() * k,
             ));
+            // Fit the actual DWM thumbnail source aspect ratio inside the card box
+            // so minimized and maximized windows never stretch.
+            if let Ok(SIZE { cx, cy }) = unsafe { DwmQueryThumbnailSourceSize(handle) }
+                && cx > 0
+                && cy > 0
+            {
+                let fit = (w as f32 / cx as f32).min(h as f32 / cy as f32);
+                let fw = (cx as f32 * fit).round().max(1.0) as i32;
+                let fh = (cy as f32 * fit).round().max(1.0) as i32;
+                x += (w - fw) / 2;
+                y += (h - fh) / 2;
+                w = fw;
+                h = fh;
+            }
             let props = DWM_THUMBNAIL_PROPERTIES {
                 dwFlags: DWM_TNP_RECTDESTINATION
                     | DWM_TNP_VISIBLE

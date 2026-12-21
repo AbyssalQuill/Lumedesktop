@@ -28,6 +28,8 @@ impl SpringParams {
     pub const SLIDE: Self = Self::new(26.0, 0.78, 0.05);
     /// 0..1 progress values that open a gap.
     pub const GAP: Self = Self::new(26.0, 0.78, 0.002);
+    /// 0..1 critically-damped glide for dock summon/retract and smooth UI reveals.
+    pub const REVEAL: Self = Self::new(24.0, 0.90, 0.002);
 }
 
 /// A one-dimensional spring that chases `target`.

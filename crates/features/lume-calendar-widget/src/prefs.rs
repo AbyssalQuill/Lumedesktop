@@ -281,8 +281,8 @@ impl Prefs {
                     *field = c?;
                 }
             }
-            for slot in 0..BEFORE_SQUARES {
-                p.looks[slot] = shared;
+            for look in p.looks.iter_mut().take(BEFORE_SQUARES) {
+                *look = shared;
             }
             p.looks[Theme::Island.slot()] = island;
         }

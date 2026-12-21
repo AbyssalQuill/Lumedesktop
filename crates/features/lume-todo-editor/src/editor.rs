@@ -204,6 +204,7 @@ impl Editor {
         }) else {
             return;
         };
+        host.set_visible(surface, true);
         host.focus(surface);
         let steps = draft
             .subtasks

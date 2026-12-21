@@ -395,7 +395,10 @@ impl Calendar {
                 accepts_drops: false,
                 keyboard: false,
             }) {
-                Ok(s) => self.surface = Some(s),
+                Ok(s) => {
+                    host.set_visible(s, true);
+                    self.surface = Some(s);
+                }
                 Err(e) => {
                     eprintln!("[lume] calendar: {e}");
                     return;
@@ -548,6 +551,7 @@ impl Calendar {
         }) else {
             return;
         };
+        host.set_visible(surface, true);
         host.focus(surface);
         host.watch_outside_clicks(true);
         self.popup = Some(Popup {
@@ -665,6 +669,7 @@ impl Calendar {
             style,
         });
         host.present(surface, &scene);
+        host.set_visible(surface, true);
         t.surface = Some(surface);
     }
 
@@ -1004,5 +1009,54 @@ impl lume_widget::Instance for Calendar {
     fn start(&mut self, host: &mut dyn Host, board: &mut Board) {
         self.model = Model::new(today(&host.local_time()), self.prefs.theme);
         self.apply(host, board);
+    }
+
+    fn info(&self) -> lume_widget::WidgetInfo {
+        const THEMES: [&str; 8] = [
+            "宽松月历",
+            "分栏月历",
+            "待办看板",
+            "灵动岛",
+            "日期方块",
+            "月历方块",
+            "春节倒计时",
+            "今日剩余",
+        ];
+        let idx = Theme::ALL
+            .iter()
+            .position(|&t| t == self.prefs.theme)
+            .unwrap_or(0);
+        lume_widget::WidgetInfo {
+            material: self.prefs.look().material,
+            locked: self.prefs.locked,
+            styles: &THEMES,
+            style_index: idx,
+            can_create: true,
+            extra_label: None,
+            extra_value: None,
+            extra_unit: "",
+        }
+    }
+
+    fn set_material(
+        &mut self,
+        host: &mut dyn Host,
+        board: &mut Board,
+        material: lume_widget::WidgetMaterial,
+    ) {
+        self.prefs.look_mut().material = material;
+        self.save();
+        self.draw(host, board);
+    }
+
+    fn set_locked(&mut self, locked: bool) {
+        self.prefs.locked = locked;
+        self.save();
+    }
+
+    fn set_style_index(&mut self, host: &mut dyn Host, board: &mut Board, index: usize) {
+        if let Some(&theme) = Theme::ALL.get(index) {
+            self.set_theme(host, board, theme);
+        }
     }
 }

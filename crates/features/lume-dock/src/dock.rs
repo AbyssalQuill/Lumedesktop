@@ -11,7 +11,7 @@ use lume_geometry::{Edge, Point, Rect, Size};
 use lume_motion::{Animate, Curve, Motion, Spring, SpringParams, Tween};
 use lume_platform::{
     App, Button, DropEffect, DropEvent, Event, Genie, Host, Layer, Modifiers, Monitor,
-    PointerEvent, ShellCommand, Side, SurfaceId, SurfaceSpec,
+    PointerEvent, ShellCommand, Side, SurfaceId, SurfaceSpec, TimerId,
 };
 use lume_scene::{ImageId, Scene};
 
@@ -23,6 +23,10 @@ use crate::preview::Gallery;
 /// A timer value meaning "starts at the next frame": `now` is only current
 /// inside frames, and the clock may have been idle for minutes.
 const NEXT_FRAME: f64 = f64::NAN;
+/// Grace period after leaving a summoned dock before it glides back down.
+const SUMMON_LEAVE_DELAY: f64 = 0.36;
+/// Grace period after an edge summon if the pointer never enters the dock.
+const SUMMON_IDLE_DELAY: f64 = 1.0;
 
 /// What the shell must provide besides the preferences.
 #[derive(Debug, Clone)]
@@ -46,6 +50,8 @@ pub enum DockRequest {
     },
     /// An app was activated: close the launchpad and the collection popup.
     HideOverlays,
+    /// Pointer left a summoned dock: smoothly retract it when no overlay is open.
+    EndSummon,
     ToggleCollection {
         id: String,
         anchor: Rect,
@@ -57,6 +63,11 @@ pub enum DockRequest {
     },
     ToggleControlCenter {
         anchor: Rect,
+    },
+    /// Open or close Lume's light-mode tray popup above the dock's tray icon.
+    ToggleTray {
+        anchor: Rect,
+        toward: Side,
     },
     /// Open Lume's manager window (the Lume item).
     OpenManager,
@@ -196,8 +207,10 @@ pub struct Dock {
     pub(crate) motion_pref: Motion,
     /// Hidden by a fullscreen app on this monitor.
     fullscreen: bool,
-    /// Raised above all windows by the summon shortcut.
+    /// Raised above all windows by the summon shortcut or screen edge.
     summoned: bool,
+    /// Timer that auto-retracts a summoned dock after the pointer leaves.
+    summon_hide_timer: Option<TimerId>,
     pub(crate) visible: bool,
     pub(crate) gallery: Gallery,
     /// This dock showed the open context menu (several docks share a token).
@@ -254,6 +267,7 @@ impl Dock {
             motion_pref: Motion::Full,
             fullscreen: false,
             summoned: false,
+            summon_hide_timer: None,
             visible: true,
             gallery: Gallery::default(),
             menu_open: false,
@@ -342,19 +356,45 @@ impl Dock {
         self.fullscreen
     }
 
-    /// Above every window while summoned or kept on top, else among the
-    /// desktop's own layers, where windows cover it.
-    fn layer(&self) -> Layer {
-        if self.summoned || self.prefs.on_top {
+    /// Above every window while summoned, kept on top, or reserving work area;
+    /// else among the desktop's own layers, where windows cover it.
+    pub(crate) fn layer(&self) -> Layer {
+        if self.summoned || self.prefs.on_top || self.prefs.reserve_work_area {
             Layer::Overlay
         } else {
             Layer::Desktop
         }
     }
 
+    fn cancel_summon_hide(&mut self, host: &mut dyn Host) {
+        if let Some(t) = self.summon_hide_timer.take() {
+            host.cancel_timer(t);
+        }
+    }
+
+    fn arm_summon_hide(&mut self, host: &mut dyn Host, delay: f64) {
+        self.cancel_summon_hide(host);
+        if self.summoned {
+            self.summon_hide_timer = Some(host.set_timer(delay));
+        }
+    }
+
+    /// Registers or releases the Win32 `AppBar` band for this dock's monitor.
+    fn sync_work_area(&self, host: &mut dyn Host) {
+        let Some(monitor) = &self.monitor else { return };
+        if self.prefs.reserve_work_area && !self.fullscreen {
+            let thickness =
+                (m::BAR + m::MARGIN) * self.frame.zoom + self.prefs.bottom_offset as f32 + 4.0;
+            host.reserve_work_area(monitor.id, Some((self.prefs.edge(), thickness)));
+        } else {
+            host.reserve_work_area(monitor.id, None);
+        }
+    }
+
     /// Raises the dock above every window, fullscreen apps included, or
-    /// puts it back on the desktop layer (the summon shortcut).
+    /// puts it back on the desktop layer (the summon shortcut / screen edge).
     pub fn set_summoned(&mut self, host: &mut dyn Host, on: bool) {
+        self.cancel_summon_hide(host);
         if self.summoned == on {
             return;
         }
@@ -363,11 +403,28 @@ impl Dock {
             host.set_layer(s, self.layer());
         }
         self.update_visibility(host);
+        if on {
+            self.arm_summon_hide(host, SUMMON_IDLE_DELAY);
+        }
+    }
+
+    /// Returns a summoned dock back to the desktop layer (or hides over fullscreen).
+    pub fn retract(&mut self, host: &mut dyn Host) {
+        self.hide_preview(host);
+        self.hover = false;
+        self.pointer = None;
+        self.leave_at = None;
+        self.set_summoned(host, false);
+        self.kick(host);
     }
 
     /// Removes the dock's surfaces (its monitor went away or the dock was
     /// switched off).
     pub fn close(&mut self, host: &mut dyn Host) {
+        self.cancel_summon_hide(host);
+        if let Some(monitor) = &self.monitor {
+            host.reserve_work_area(monitor.id, None);
+        }
         self.cancel(host);
         self.gallery.destroy(host);
         if let Some(s) = self.surface.take() {
@@ -619,7 +676,7 @@ impl Dock {
 
     // ---- placement ----------------------------------------------------
 
-    fn place(&mut self, host: &mut dyn Host) {
+    pub(crate) fn place(&mut self, host: &mut dyn Host) {
         let monitors = host.monitors();
         let wanted = self.config.monitor.as_deref();
         let Some(monitor) = monitors
@@ -631,9 +688,12 @@ impl Dock {
         else {
             return;
         };
+        let work_area = host
+            .dock_work_area(monitor.id)
+            .unwrap_or(monitor.work_area);
         self.frame = Frame::place(Placement {
             edge: self.prefs.edge(),
-            work_area: monitor.work_area,
+            work_area,
             monitor_size: monitor.bounds.size,
             icon_scale: self.prefs.icon_scale,
             rest_length: self.rest_length(),
@@ -644,6 +704,7 @@ impl Dock {
         });
         self.monitor_scale = monitor.scale.0;
         self.monitor = Some(monitor);
+        self.sync_work_area(host);
         let bounds = self.frame.bounds;
         if let Some(id) = self.surface {
             host.set_bounds(id, bounds);
@@ -882,12 +943,14 @@ impl Dock {
         match event {
             PointerEvent::Move => {
                 self.leave_at = None;
+                self.cancel_summon_hide(host);
                 self.track_hover(p);
                 self.drag_move(host, p);
             }
             PointerEvent::Down(button) => {
                 self.hide_preview(host);
                 self.leave_at = None;
+                self.cancel_summon_hide(host);
                 self.track_hover(p);
                 self.press = Some(Press {
                     index: self.hit(p),
@@ -899,6 +962,9 @@ impl Dock {
             PointerEvent::Leave => {
                 if self.drag.is_none() && self.press.is_none() {
                     self.leave_at = Some(NEXT_FRAME);
+                    if self.summoned && !self.menu_open && !self.preview_open() {
+                        self.arm_summon_hide(host, SUMMON_LEAVE_DELAY);
+                    }
                 }
             }
             PointerEvent::Cancel => self.cancel(host),
@@ -993,6 +1059,12 @@ impl Dock {
                 anchor: self.anchor_of(i),
             }),
             Kind::NotificationArea => {
+                // Immediately clear the hover tooltip ("系统托盘") so it never
+                // overlaps Windows' native notification overflow flyout.
+                self.hover = false;
+                self.pointer = None;
+                self.leave_at = None;
+                self.present(host);
                 let toward = match self.frame.edge {
                     Edge::Bottom => Side::Above,
                     Edge::Top => Side::Below,
@@ -1439,7 +1511,8 @@ impl Dock {
 
     /// Physical pixel size to request app icons at.
     pub(crate) fn icon_px(&self) -> u32 {
-        ((m::ICON * m::MAX_SCALE * self.frame.zoom * self.monitor_scale).ceil() as u32).min(256)
+        ((m::ICON * m::MAX_SCALE * self.frame.zoom * self.monitor_scale).ceil() as u32)
+            .clamp(128, 256)
     }
 }
 
@@ -1474,6 +1547,34 @@ impl App for Dock {
                 self.preview_pointer(host, *position, *event);
             }
             Event::Timer(id) if self.gallery.owns(*id) => self.preview_timer(host, *id),
+            Event::Timer(id) if self.summon_hide_timer == Some(*id) => {
+                self.summon_hide_timer = None;
+                if self.summoned && !self.menu_open && self.drag.is_none() && !self.preview_open() {
+                    let over_dock = host.cursor().is_some_and(|c| {
+                        let pad = 6.0;
+                        let b = self.frame.bounds;
+                        let near_dock = Rect::new(
+                            b.x() - pad,
+                            b.y() - pad,
+                            b.width() + 2.0 * pad,
+                            b.height() + 2.0 * pad,
+                        )
+                        .contains(c);
+                        let near_edge = self.monitor.as_ref().is_some_and(|m| match self.frame.edge {
+                            Edge::Bottom => c.y >= m.bounds.bottom() - 4.0,
+                            Edge::Top => c.y <= m.bounds.y() + 4.0,
+                            Edge::Left => c.x <= m.bounds.x() + 4.0,
+                            Edge::Right => c.x >= m.bounds.right() - 4.0,
+                        });
+                        near_dock || near_edge
+                    });
+                    if over_dock {
+                        self.arm_summon_hide(host, SUMMON_LEAVE_DELAY);
+                    } else {
+                        self.requests.push(DockRequest::EndSummon);
+                    }
+                }
+            }
             Event::Drop { surface, event } if Some(*surface) == self.surface => {
                 self.on_drop(host, event);
                 self.kick(host);
@@ -1503,6 +1604,12 @@ impl App for Dock {
             {
                 self.fullscreen = *active;
                 self.update_visibility(host);
+                self.sync_work_area(host);
+            }
+            Event::Exit => {
+                if let Some(monitor) = &self.monitor {
+                    host.reserve_work_area(monitor.id, None);
+                }
             }
             Event::Menu { token, item } if *token == crate::menu::TOKEN && self.menu_open => {
                 self.menu_open = false;

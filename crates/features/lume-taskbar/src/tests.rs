@@ -81,4 +81,8 @@ fn windows_11_reports_transparency_as_unsupported() {
     t.set(&mut host, |s| s.enabled = true);
     assert_eq!(t.transparency, Transparency::Unsupported);
     assert!(!read(&dir).appearances);
+    let raw: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("taskbar-state.json")).unwrap()).unwrap();
+    assert!(raw["hiddenTaskbars"].is_array());
+    assert!(raw["appearances"].is_array());
 }

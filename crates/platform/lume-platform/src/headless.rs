@@ -346,6 +346,8 @@ pub struct HeadlessHost {
     pub chimes: usize,
     /// The last cursor each surface asked for.
     pub cursors: BTreeMap<SurfaceId, crate::Cursor>,
+    /// Work-area edges reserved via `AppBar`.
+    pub reserved_work_areas: BTreeMap<MonitorId, (Edge, f32)>,
     pub quit: bool,
     frame_requested: bool,
     next_surface: u32,
@@ -410,6 +412,7 @@ impl HeadlessHost {
             wall: crate::LocalTime::default(),
             chimes: 0,
             cursors: BTreeMap::new(),
+            reserved_work_areas: BTreeMap::new(),
             quit: false,
             frame_requested: false,
             next_surface: 1,
@@ -599,6 +602,17 @@ impl Host for HeadlessHost {
 
     fn shell(&mut self, command: ShellCommand) {
         self.shell.push(command);
+    }
+
+    fn reserve_work_area(&mut self, monitor: MonitorId, edge: Option<(Edge, f32)>) {
+        match edge {
+            Some(spec) => {
+                self.reserved_work_areas.insert(monitor, spec);
+            }
+            None => {
+                self.reserved_work_areas.remove(&monitor);
+            }
+        }
     }
 
     fn show_app_icon(&mut self, menu: &Menu, token: u32) {

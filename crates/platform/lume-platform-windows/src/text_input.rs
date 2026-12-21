@@ -103,6 +103,7 @@ pub(crate) fn handle(
             if let Some(r) = CARETS.with(|c| c.borrow().get(&(hwnd.0 as isize)).copied()) {
                 place(hwnd, r);
             }
+            return Some(unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) });
         }
         WM_IME_COMPOSITION => {
             let flags = lparam.0 as u32;
@@ -131,6 +132,10 @@ pub(crate) fn handle(
                     let _ = ImmReleaseContext(hwnd, himc);
                 }
             }
+            // Strip GCS_RESULTSTR so DefWindowProcW does not synthesize duplicate WM_CHAR,
+            // while still letting the IME drive its candidate window.
+            let forward = LPARAM(lparam.0 & !(GCS_RESULTSTR.0 as isize));
+            return Some(unsafe { DefWindowProcW(hwnd, msg, wparam, forward) });
         }
         WM_IME_ENDCOMPOSITION => post(Event::Composition {
             surface,

@@ -132,10 +132,10 @@ mod tests {
         assert!(spring.festivals.contains(&"春节"), "{spring:?}");
         let winter = lookup(Date::new(2026, 12, 22));
         assert_eq!(winter.solar_term, "冬至");
-        assert!(lookup(Date::new(2101, 1, 1)).label.is_empty());
-        assert!(lookup(Date::new(1899, 12, 31)).label.is_empty());
+        assert_eq!(lookup(Date::new(2101, 1, 1)).label, "");
+        assert_eq!(lookup(Date::new(1899, 12, 31)).label, "");
         let last = lookup(Date::new(2100, 12, 31));
-        assert!(!last.date.is_empty());
+        assert_ne!(last.date, "");
     }
 
     #[test]

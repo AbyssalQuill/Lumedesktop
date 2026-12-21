@@ -55,7 +55,7 @@ fn first_shown_top_right_then_started_and_finished_with_a_chime() {
     assert!(w.prefs().placed);
     assert_eq!(
         texts(&host, &w),
-        ["专注 · 第 1 / 4 轮", "25:00", "开始", "重置"]
+        ["专注 · 第 1 / 4 轮", "40:00", "开始", "重置"]
     );
     // The start button takes the click instead of a drag.
     let (_, toggle) = buttons(Size::new(400.0, 190.0), 1)[0];
@@ -81,9 +81,9 @@ fn first_shown_top_right_then_started_and_finished_with_a_chime() {
     let (&tick, &after) = host.timers.iter().next_back().unwrap();
     assert_eq!(after, 0.25);
     w.event(&mut host, &mut board, &Event::Timer(tick));
-    assert_eq!(texts(&host, &w)[1], "24:00");
+    assert_eq!(texts(&host, &w)[1], "39:00");
     // The focus session ends: a chime, a short break, the count saved.
-    host.clock = 25.0 * 60.0;
+    host.clock = 40.0 * 60.0;
     let (&tick, _) = host.timers.iter().next_back().unwrap();
     w.event(&mut host, &mut board, &Event::Timer(tick));
     assert_eq!(host.chimes, 1);

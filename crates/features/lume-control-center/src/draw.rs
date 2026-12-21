@@ -1,21 +1,32 @@
-//! The panel's scene, in the original's coordinates (`Main`, `Details`,
-//! `control_center_window.cpp:360-478`).
+//! Light-mode Control Center UI (`Main`, `Details`, password sheet).
+//!
+//! Clean modern light aesthetic: soft translucent alabaster panel, crisp white
+//! elevated cards, subtle borders, high-contrast charcoal typography and system
+//! blue active tiles/sliders.
 
 use lume_geometry::{Edge, Point, Rect, Vector};
 use lume_icons::id;
 use lume_platform::{Host, HotspotBlock, JoinStatus, SettingsPage, SystemState};
-use lume_scene::{Align, Color, IconRef, Material, Op, Optics, Scene, TextStyle};
+use lume_scene::{Align, Color, IconRef, Op, Scene, TextStyle};
 
 use crate::control_center::{Action, ControlCenter, Hit, Level, MARGIN, Page, PickerKind, Tile};
 
-/// Corner radius of the panel (`kCornerRadius`).
+/// Corner radius of the panel.
 const RADIUS: f32 = 22.0;
 /// How far the panel starts toward the dock, DIPs.
-const RISE: f32 = 18.0;
+const RISE: f32 = 16.0;
 
-fn white(a: f32) -> Color {
-    Color::WHITE.with_alpha(a)
-}
+// ---- Light palette ----------------------------------------------------------
+const PANEL_BG: Color = Color::rgba(0xf4, 0xf6, 0xfa, 245);
+const PANEL_BORDER: Color = Color::rgba(0x16, 0x1d, 0x2a, 24);
+const CARD_BG: Color = Color::rgba(0xff, 0xff, 0xff, 246);
+const CARD_MUTED: Color = Color::rgba(0xf0, 0xf3, 0xf8, 235);
+const CARD_BORDER: Color = Color::rgba(0x16, 0x1d, 0x2a, 18);
+const CHIP_BG: Color = Color::rgba(0xe7, 0xec, 0xf4, 240);
+const TRACK_BG: Color = Color::rgb(0xe1, 0xe7, 0xf0);
+const INK: Color = Color::rgb(0x16, 0x1c, 0x26);
+const INK_SUB: Color = Color::rgb(0x5c, 0x67, 0x78);
+const DEFAULT_ACCENT: Color = Color::rgb(0x00, 0x7a, 0xff);
 
 fn rgb(c: u32) -> Color {
     Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
@@ -25,55 +36,58 @@ fn rgb(c: u32) -> Color {
 struct Painter<'a> {
     scene: &'a mut Scene,
     hits: &'a mut Vec<Hit>,
-    liquid: bool,
     accent: Color,
 }
 
 impl Painter<'_> {
-    fn text(&mut self, text: &str, rect: Rect, size: f32, alpha: f32, bold: bool, align: Align) {
-        if self.liquid {
-            // A soft shadow keeps white text legible on clear glass.
-            self.scene.push(Op::Text {
-                rect: rect.translate(Vector::new(0.0, 1.0)),
-                text: text.to_owned(),
-                style: TextStyle {
-                    size,
-                    weight: if bold { 650 } else { 400 },
-                    color: Color::BLACK.with_alpha(alpha * 0.5),
-                    align,
-                    ..TextStyle::default()
-                },
-            });
-        }
+    fn text_color(
+        &mut self,
+        text: &str,
+        rect: Rect,
+        size: f32,
+        color: Color,
+        bold: bool,
+        align: Align,
+    ) {
         self.scene.push(Op::Text {
             rect,
             text: text.to_owned(),
             style: TextStyle {
                 size,
-                weight: if bold { 650 } else { 400 },
-                color: white(alpha),
+                weight: if bold { 600 } else { 400 },
+                color,
                 align,
                 ..TextStyle::default()
             },
         });
     }
 
-    /// A control's backing: dark on clear glass, a white veil otherwise.
-    fn panel(&mut self, rect: Rect, radius: f32, alpha: f32) {
-        let fill = if self.liquid {
-            Color::rgb(0x12, 0x14, 0x18).with_alpha(0.34)
-        } else {
-            white(alpha)
-        };
-        self.scene.push(Op::RoundedRect { rect, radius, fill });
+    fn text(&mut self, text: &str, rect: Rect, size: f32, alpha: f32, bold: bool, align: Align) {
+        let base = if alpha >= 0.85 { INK } else { INK_SUB };
+        self.text_color(text, rect, size, base.with_alpha(alpha.clamp(0.35, 1.0)), bold, align);
     }
 
-    fn glyph(&mut self, icon: &'static str, at: Point, alpha: f32) {
+    fn card(&mut self, rect: Rect, radius: f32, enabled: bool) {
+        self.scene.push(Op::RoundedRect {
+            rect,
+            radius,
+            fill: if enabled { CARD_BG } else { CARD_MUTED },
+        });
+        self.scene.push(Op::Stroke {
+            rect: rect.outset(-0.5),
+            radius: (radius - 0.5).max(0.0),
+            width: 1.0,
+            color: CARD_BORDER,
+            dashed: false,
+        });
+    }
+
+    fn glyph_color(&mut self, icon: &'static str, at: Point, color: Color) {
         self.scene.push(Op::Icon {
             rect: Rect::new(at.x, at.y, 20.0, 20.0),
             icon: IconRef {
                 id: icon,
-                color: white(alpha),
+                color,
                 halo: None,
             },
         });
@@ -88,12 +102,12 @@ impl Painter<'_> {
     }
 
     fn button(&mut self, rect: Rect, label: &str, action: Action, enabled: bool) {
-        self.panel(rect, 10.0, if enabled { 0.08 } else { 0.03 });
+        self.card(rect, 11.0, enabled);
         self.text(
             label,
             Rect::new(rect.x() + 8.0, rect.y(), rect.width() - 16.0, rect.height()),
             12.0,
-            if enabled { 1.0 } else { 0.4 },
+            if enabled { 0.95 } else { 0.45 },
             false,
             Align::Center,
         );
@@ -119,8 +133,7 @@ impl ControlCenter {
         );
         let state = host.system().state().clone();
         let open = self.open.value;
-        // Springs up from the dock: scaled from the side facing it.
-        let s = 0.9 + 0.1 * open;
+        let s = 0.92 + 0.08 * open;
         let rise = RISE * (1.0 - open);
         let (fx, fy, dx, dy) = match self.edge {
             Edge::Bottom => (0.5, 1.0, 0.0, rise),
@@ -133,38 +146,39 @@ impl ControlCenter {
             MARGIN + size.height * (1.0 - s) * fy + dy,
         );
         let fade = (open / 0.3).clamp(0.0, 1.0);
-        let material = self.config.material;
-        let liquid = material == Material::LiquidGlass;
         let mut hits = Vec::new();
-        // Drawn even while transparent, so the hit areas exist from the
-        // first frame.
         scene.push(Op::PushOpacity(fade));
         {
             scene.push(Op::PushTransform { scale: s, offset });
             let frame = Rect::new(0.0, 0.0, size.width, size.height);
-            if material == Material::None {
-                scene.push(Op::RoundedRect {
-                    rect: frame,
-                    radius: RADIUS,
-                    fill: Color::rgb(0x1e, 0x1e, 0x22),
-                });
+            scene.push(Op::Shadow {
+                rect: frame,
+                radius: RADIUS,
+                blur: 22.0,
+                offset: Vector::new(0.0, 6.0),
+                color: Color::BLACK.with_alpha(0.16),
+            });
+            scene.push(Op::RoundedRect {
+                rect: frame,
+                radius: RADIUS,
+                fill: PANEL_BG,
+            });
+            scene.push(Op::Stroke {
+                rect: frame.outset(-0.5),
+                radius: RADIUS - 0.5,
+                width: 1.0,
+                color: PANEL_BORDER,
+                dashed: false,
+            });
+            let accent = if state.accent == 0 {
+                DEFAULT_ACCENT
             } else {
-                scene.push(Op::Backdrop {
-                    rect: frame,
-                    radius: RADIUS,
-                    material,
-                    optics: Optics::Dock,
-                });
-            }
+                rgb(state.accent)
+            };
             let mut p = Painter {
                 scene,
                 hits: &mut hits,
-                liquid,
-                accent: rgb(if state.accent == 0 {
-                    0x0000_67c0
-                } else {
-                    state.accent
-                }),
+                accent,
             };
             match self.page {
                 Page::Main => self.main(&mut p, &state),
@@ -172,12 +186,12 @@ impl ControlCenter {
             }
             if let Some(i) = self.focus.filter(|&i| i < p.hits.len()) {
                 let r = p.hits[i].rect;
-                p.scene.push(Op::Line {
-                    from: Point::new(r.x(), r.bottom() - 2.0),
-                    to: Point::new(r.right(), r.bottom() - 2.0),
+                p.scene.push(Op::Stroke {
+                    rect: r.outset(1.0),
+                    radius: 12.0,
                     width: 2.0,
-                    color: Color::rgb(0x8e, 0xa5, 0xff),
-                    round: false,
+                    color: p.accent,
+                    dashed: false,
                 });
             }
             if self.password.is_some() {
@@ -186,7 +200,6 @@ impl ControlCenter {
             p.scene.push(Op::PopTransform);
         }
         scene.push(Op::PopOpacity);
-        // Hits follow the panel at rest; the spring settles in a moment.
         self.hits = hits;
     }
 
@@ -230,38 +243,53 @@ impl ControlCenter {
         };
         let ok = available(state, tile) && !state.loading;
         let on = ok && self.switch_on(state, tile);
-        let alpha = if ok { 1.0 } else { 0.45 };
+        let alpha = if ok { 1.0 } else { 0.48 };
         let (x, y) = (at.x, at.y);
         let rect = Rect::new(x, y, 165.0, 72.0);
         if on {
             p.scene.push(Op::RoundedRect {
                 rect,
-                radius: 18.0,
+                radius: 16.0,
                 fill: p.accent,
             });
+            p.scene.push(Op::Ellipse {
+                rect: Rect::new(x + 12.0, y + 19.0, 34.0, 34.0),
+                fill: Color::WHITE.with_alpha(0.22),
+            });
+            p.glyph_color(glyph, Point::new(x + 19.0, y + 26.0), Color::WHITE);
         } else {
-            p.panel(rect, 18.0, 0.075);
+            p.card(rect, 16.0, ok);
+            p.scene.push(Op::Ellipse {
+                rect: Rect::new(x + 12.0, y + 19.0, 34.0, 34.0),
+                fill: CHIP_BG,
+            });
+            p.glyph_color(glyph, Point::new(x + 19.0, y + 26.0), INK.with_alpha(alpha));
         }
-        p.scene.push(Op::Ellipse {
-            rect: Rect::new(x + 12.0, y + 19.0, 34.0, 34.0),
-            fill: white(0.10 * alpha),
-        });
-        p.glyph(glyph, Point::new(x + 19.0, y + 26.0), alpha);
         let w = if detail.is_some() { 70.0 } else { 100.0 };
-        p.text(
+        let title_col = if on {
+            Color::WHITE
+        } else {
+            INK.with_alpha(alpha)
+        };
+        let sub_col = if on {
+            Color::WHITE.with_alpha(0.84)
+        } else {
+            INK_SUB.with_alpha(alpha)
+        };
+        p.text_color(
             title,
             Rect::new(x + 56.0, y + 14.0, w, 24.0),
             13.5,
-            alpha,
+            title_col,
             true,
             Align::Start,
         );
         let sub = self.subtitle(state, tile);
-        p.text(
+        p.text_color(
             &sub,
-            Rect::new(x + 56.0, y + 41.0, w, 18.0),
+            Rect::new(x + 56.0, y + 40.0, w, 18.0),
             11.5,
-            alpha * 0.68,
+            sub_col,
             false,
             Align::Start,
         );
@@ -269,13 +297,25 @@ impl ControlCenter {
         p.hit(Rect::new(x, y, toggle_w, 72.0), Action::Toggle(tile), ok);
         if let Some(page) = detail {
             p.scene.push(Op::Line {
-                from: Point::new(x + 127.0, y + 1.0),
-                to: Point::new(x + 127.0, y + 71.0),
+                from: Point::new(x + 127.0, y + 12.0),
+                to: Point::new(x + 127.0, y + 60.0),
                 width: 1.0,
-                color: white(0.1),
+                color: if on {
+                    Color::WHITE.with_alpha(0.24)
+                } else {
+                    CARD_BORDER
+                },
                 round: false,
             });
-            p.glyph(id::CHEVRON_RIGHT, Point::new(x + 136.0, y + 26.0), 1.0);
+            p.glyph_color(
+                id::CHEVRON_RIGHT,
+                Point::new(x + 136.0, y + 26.0),
+                if on {
+                    Color::WHITE.with_alpha(0.92)
+                } else {
+                    INK_SUB
+                },
+            );
             p.hit(
                 Rect::new(x + 127.0, y, 38.0, 72.0),
                 Action::Open(page),
@@ -290,95 +330,113 @@ impl ControlCenter {
                 Level::Volume => state.audio,
                 Level::Brightness => state.brightness,
             };
-        p.panel(
-            Rect::new(16.0, y, 340.0, 40.0),
-            14.0,
-            if available { 0.06 } else { 0.04 },
-        );
+        p.card(Rect::new(16.0, y, 340.0, 42.0), 14.0, available);
         let muted = level == Level::Volume && self.muted(state);
         let glyph = match level {
             Level::Volume if muted => id::MUTED,
             Level::Volume => id::VOLUME,
             Level::Brightness => id::SUN,
         };
-        p.glyph(
+        p.glyph_color(
             glyph,
-            Point::new(28.0, y + 10.0),
-            if available { 1.0 } else { 0.45 },
+            Point::new(28.0, y + 11.0),
+            if available {
+                if muted { INK_SUB } else { INK }
+            } else {
+                INK_SUB.with_alpha(0.45)
+            },
         );
         if !available {
             let note = match level {
                 Level::Volume => "没有可用的音频输出",
                 Level::Brightness => "当前显示器不支持调节亮度",
             };
-            p.text(
+            p.text_color(
                 note,
-                Rect::new(62.0, y, 280.0, 40.0),
+                Rect::new(62.0, y, 280.0, 42.0),
                 12.0,
-                0.45,
+                INK_SUB.with_alpha(0.65),
                 false,
                 Align::Start,
             );
             return;
         }
         let v = f32::from(self.level(state, level));
+        let track = Rect::new(64.0, y + 17.0, 225.0, 8.0);
         p.scene.push(Op::RoundedRect {
-            rect: Rect::new(64.0, y + 17.0, 225.0, 6.0),
-            radius: 3.0,
-            fill: white(0.18),
+            rect: track,
+            radius: 4.0,
+            fill: TRACK_BG,
         });
-        let fill = if muted { white(0.4) } else { p.accent };
+        let fill = if muted {
+            INK_SUB.with_alpha(0.45)
+        } else {
+            p.accent
+        };
+        let filled = (225.0 * v / 100.0).max(8.0);
         p.scene.push(Op::RoundedRect {
-            rect: Rect::new(64.0, y + 17.0, 225.0 * v / 100.0, 6.0),
-            radius: 3.0,
+            rect: Rect::new(64.0, y + 17.0, filled, 8.0),
+            radius: 4.0,
             fill,
         });
+        let knob = Rect::new(55.0 + 225.0 * v / 100.0, y + 12.0, 18.0, 18.0);
         p.scene.push(Op::Shadow {
-            rect: Rect::new(55.0 + 225.0 * v / 100.0, y + 11.0, 18.0, 18.0),
+            rect: knob,
             radius: 9.0,
             blur: 4.0,
             offset: Vector::new(0.0, 1.0),
-            color: Color::BLACK.with_alpha(0.35),
+            color: Color::BLACK.with_alpha(0.18),
         });
         p.scene.push(Op::Ellipse {
-            rect: Rect::new(55.0 + 225.0 * v / 100.0, y + 11.0, 18.0, 18.0),
+            rect: knob,
             fill: Color::WHITE,
         });
-        p.text(
+        p.scene.push(Op::Stroke {
+            rect: knob,
+            radius: 9.0,
+            width: 1.0,
+            color: Color::rgba(0x16, 0x1d, 0x2a, 28),
+            dashed: false,
+        });
+        p.text_color(
             &format!("{}%", v as u8),
-            Rect::new(300.0, y, 44.0, 40.0),
+            Rect::new(300.0, y, 44.0, 42.0),
             12.0,
-            0.7,
-            false,
+            INK_SUB,
+            true,
             Align::End,
         );
         p.hit(
-            Rect::new(55.0, y + 3.0, 243.0, 34.0),
+            Rect::new(55.0, y + 3.0, 243.0, 36.0),
             Action::Slider(level),
             true,
         );
         if level == Level::Volume {
-            p.hit(Rect::new(20.0, y + 4.0, 32.0, 32.0), Action::Mute, true);
+            p.hit(Rect::new(20.0, y + 5.0, 32.0, 32.0), Action::Mute, true);
         }
     }
 
     fn main(&self, p: &mut Painter<'_>, state: &SystemState) {
-        p.text(
+        p.text_color(
             "控制中心",
-            Rect::new(16.0, 16.0, 96.0, 32.0),
-            15.0,
-            1.0,
+            Rect::new(16.0, 15.0, 96.0, 32.0),
+            15.5,
+            INK,
             true,
             Align::Start,
         );
-        p.glyph(id::GEAR, Point::new(329.0, 22.0), 1.0);
-        p.hit(
-            Rect::new(322.0, 16.0, 34.0, 32.0),
-            Action::Settings(SettingsPage::Home),
-            true,
-        );
-        // The connection, in a chip.
-        p.panel(Rect::new(115.0, 17.0, 145.0, 30.0), 15.0, 0.08);
+        // Settings gear chip.
+        let gear_box = Rect::new(324.0, 16.0, 32.0, 30.0);
+        p.card(gear_box, 10.0, true);
+        p.glyph_color(id::GEAR, Point::new(330.0, 21.0), INK_SUB);
+        p.hit(gear_box, Action::Settings(SettingsPage::Home), true);
+
+        // Connection status chip.
+        p.scene.push(Op::RoundedRect {
+            rect: Rect::new(112.0, 17.0, 148.0, 28.0),
+            radius: 14.0,
+            fill: CHIP_BG,
+        });
         let (glyph, network) = if self.settings_failed {
             (id::GEAR, "设置未能打开".to_owned())
         } else if state.wifi.on && state.ssid.as_ref().is_some_and(|s| !s.is_empty()) {
@@ -391,18 +449,18 @@ impl ControlCenter {
             (id::OFFLINE, "未连接".to_owned())
         };
         p.scene.push(Op::Icon {
-            rect: Rect::new(124.0, 24.0, 16.0, 16.0),
+            rect: Rect::new(122.0, 23.0, 16.0, 16.0),
             icon: IconRef {
                 id: glyph,
-                color: white(0.8),
+                color: INK_SUB,
                 halo: None,
             },
         });
-        p.text(
+        p.text_color(
             &network,
-            Rect::new(144.0, 16.0, 108.0, 32.0),
-            12.0,
-            0.8,
+            Rect::new(142.0, 16.0, 112.0, 30.0),
+            11.5,
+            INK_SUB,
             false,
             Align::Start,
         );
@@ -412,21 +470,21 @@ impl ControlCenter {
             } else {
                 format!("{percent}%")
             };
-            p.text(
+            p.text_color(
                 &label,
-                Rect::new(266.0, 16.0, 54.0, 32.0),
-                12.0,
-                0.75,
-                false,
-                Align::Start,
+                Rect::new(264.0, 16.0, 56.0, 30.0),
+                11.5,
+                INK_SUB,
+                true,
+                Align::End,
             );
         }
-        self.tile(p, state, Point::new(16.0, 60.0), Tile::Wifi);
-        self.tile(p, state, Point::new(191.0, 60.0), Tile::Bluetooth);
-        self.tile(p, state, Point::new(16.0, 142.0), Tile::Hotspot);
-        self.tile(p, state, Point::new(191.0, 142.0), Tile::Airplane);
-        self.slider(p, state, 226.0, Level::Volume);
-        self.slider(p, state, 278.0, Level::Brightness);
+        self.tile(p, state, Point::new(16.0, 58.0), Tile::Wifi);
+        self.tile(p, state, Point::new(191.0, 58.0), Tile::Bluetooth);
+        self.tile(p, state, Point::new(16.0, 140.0), Tile::Hotspot);
+        self.tile(p, state, Point::new(191.0, 140.0), Tile::Airplane);
+        self.slider(p, state, 224.0, Level::Volume);
+        self.slider(p, state, 276.0, Level::Brightness);
         for (i, kind) in [PickerKind::Output, PickerKind::Display]
             .into_iter()
             .enumerate()
@@ -454,22 +512,50 @@ impl ControlCenter {
             let count = choices.len().min(8);
             let first = self.picker_scroll.min(choices.len().saturating_sub(8));
             let y = 326.0 - count as f32 * 36.0;
-            p.scene.push(Op::RoundedRect {
-                rect: Rect::new(20.0, y - 4.0, 332.0, count as f32 * 36.0 + 8.0),
+            let pop = Rect::new(20.0, y - 4.0, 332.0, count as f32 * 36.0 + 8.0);
+            p.scene.push(Op::Shadow {
+                rect: pop,
                 radius: 14.0,
-                fill: Color::rgb(0x2a, 0x2a, 0x30),
+                blur: 14.0,
+                offset: Vector::new(0.0, 4.0),
+                color: Color::BLACK.with_alpha(0.14),
+            });
+            p.scene.push(Op::RoundedRect {
+                rect: pop,
+                radius: 14.0,
+                fill: Color::WHITE,
+            });
+            p.scene.push(Op::Stroke {
+                rect: pop.outset(-0.5),
+                radius: 13.5,
+                width: 1.0,
+                color: PANEL_BORDER,
+                dashed: false,
             });
             for (row, choice) in choices.iter().skip(first).take(count).enumerate() {
                 let rect = Rect::new(24.0, y + row as f32 * 36.0, 324.0, 34.0);
-                p.button(
+                let selected = &choice.id == current;
+                p.scene.push(Op::RoundedRect {
                     rect,
+                    radius: 10.0,
+                    fill: if selected {
+                        p.accent.with_alpha(0.12)
+                    } else {
+                        Color::TRANSPARENT
+                    },
+                });
+                p.text_color(
                     &choice.name,
-                    Action::Choose(kind, choice.id.clone()),
-                    true,
+                    Rect::new(rect.x() + 34.0, rect.y(), rect.width() - 44.0, rect.height()),
+                    12.5,
+                    if selected { p.accent } else { INK },
+                    selected,
+                    Align::Start,
                 );
-                if &choice.id == current {
-                    p.glyph(id::CHECK, Point::new(32.0, rect.y() + 7.0), 1.0);
+                if selected {
+                    p.glyph_color(id::CHECK, Point::new(32.0, rect.y() + 7.0), p.accent);
                 }
+                p.hit(rect, Action::Choose(kind, choice.id.clone()), true);
             }
         }
     }
@@ -477,35 +563,33 @@ impl ControlCenter {
     fn details(&self, p: &mut Painter<'_>, state: &SystemState, page: Page) {
         let wifi = page == Page::Wifi;
         let tile = if wifi { Tile::Wifi } else { Tile::Bluetooth };
-        p.glyph(id::BACK, Point::new(20.0, 22.0), 1.0);
-        p.hit(
-            Rect::new(16.0, 16.0, 32.0, 32.0),
-            Action::Open(Page::Main),
-            true,
-        );
-        p.text(
+        let back_box = Rect::new(16.0, 16.0, 32.0, 32.0);
+        p.card(back_box, 10.0, true);
+        p.glyph_color(id::BACK, Point::new(22.0, 22.0), INK);
+        p.hit(back_box, Action::Open(Page::Main), true);
+        p.text_color(
             if wifi { "Wi-Fi" } else { "蓝牙" },
-            Rect::new(60.0, 16.0, 220.0, 32.0),
+            Rect::new(58.0, 16.0, 220.0, 32.0),
             16.0,
-            1.0,
+            INK,
             true,
             Align::Start,
         );
         let ok = available(state, tile);
         let on = ok && self.switch_on(state, tile);
         let present = wifi && !ok && state.wifi_adapter;
-        p.button(
-            Rect::new(302.0, 20.0, 54.0, 26.0),
-            if !ok {
-                "—"
-            } else if on {
-                "开"
-            } else {
-                "关"
-            },
-            Action::Toggle(tile),
-            ok,
-        );
+        let sw_rect = Rect::new(302.0, 19.0, 54.0, 26.0);
+        if on {
+            p.scene.push(Op::RoundedRect {
+                rect: sw_rect,
+                radius: 13.0,
+                fill: p.accent,
+            });
+            p.text_color("开", sw_rect, 12.0, Color::WHITE, true, Align::Center);
+            p.hit(sw_rect, Action::Toggle(tile), ok);
+        } else {
+            p.button(sw_rect, if ok { "关" } else { "—" }, Action::Toggle(tile), ok);
+        }
         let footer = self.size.height - 44.0;
         let refresh = wifi || state.devices_incomplete;
         let more = if self.settings_failed {
@@ -562,17 +646,17 @@ impl ControlCenter {
             None
         };
         if let Some(m) = message {
-            p.text(
+            p.text_color(
                 m,
-                Rect::new(16.0, 54.0, 340.0, (footer - 54.0).max(20.0)),
+                Rect::new(16.0, 56.0, 340.0, (footer - 56.0).max(20.0)),
                 13.0,
-                0.65,
+                INK_SUB,
                 false,
                 Align::Center,
             );
             return;
         }
-        let visible = (((footer - 54.0) / 48.0) as usize).max(1);
+        let visible = (((footer - 56.0) / 48.0) as usize).max(1);
         let total = if wifi {
             state.networks.as_ref().map_or(0, Vec::len)
         } else {
@@ -580,21 +664,21 @@ impl ControlCenter {
         };
         let first = self.scroll.min(total.saturating_sub(visible));
         for row in 0..visible.min(total.saturating_sub(first)) {
-            let y = 54.0 + row as f32 * 48.0;
+            let y = 56.0 + row as f32 * 48.0;
             let i = first + row;
             if wifi {
                 let n = &state.networks.as_ref().expect("listed")[i];
-                p.panel(
-                    Rect::new(16.0, y, 340.0, 44.0),
-                    8.0,
-                    if n.connected { 0.12 } else { 0.06 },
+                p.card(Rect::new(16.0, y, 340.0, 44.0), 12.0, true);
+                p.glyph_color(
+                    wifi_glyph(n.signal),
+                    Point::new(28.0, y + 12.0),
+                    if n.connected { p.accent } else { INK_SUB },
                 );
-                p.glyph(wifi_glyph(n.signal), Point::new(28.0, y + 13.0), 1.0);
-                p.text(
+                p.text_color(
                     &n.ssid,
-                    Rect::new(62.0, y + 2.0, 196.0, 22.0),
+                    Rect::new(60.0, y + 3.0, 196.0, 20.0),
                     13.0,
-                    1.0,
+                    INK,
                     true,
                     Align::Start,
                 );
@@ -615,11 +699,11 @@ impl ControlCenter {
                         };
                     }
                 }
-                p.text(
+                p.text_color(
                     sub,
-                    Rect::new(62.0, y + 23.0, 202.0, 18.0),
+                    Rect::new(60.0, y + 23.0, 202.0, 16.0),
                     11.5,
-                    0.65,
+                    if n.connected { p.accent } else { INK_SUB },
                     false,
                     Align::Start,
                 );
@@ -631,17 +715,17 @@ impl ControlCenter {
                 p.button(Rect::new(270.0, y + 6.0, 76.0, 32.0), label, action, on);
             } else {
                 let d = &state.devices.as_ref().expect("listed")[i];
-                p.panel(
-                    Rect::new(16.0, y, 340.0, 44.0),
-                    8.0,
-                    if d.connected { 0.12 } else { 0.06 },
+                p.card(Rect::new(16.0, y, 340.0, 44.0), 12.0, true);
+                p.glyph_color(
+                    id::BLUETOOTH,
+                    Point::new(28.0, y + 12.0),
+                    if d.connected { p.accent } else { INK_SUB },
                 );
-                p.glyph(id::BLUETOOTH, Point::new(28.0, y + 13.0), 1.0);
-                p.text(
+                p.text_color(
                     &d.name,
-                    Rect::new(62.0, y + 2.0, 196.0, 22.0),
+                    Rect::new(60.0, y + 3.0, 196.0, 20.0),
                     13.0,
-                    1.0,
+                    INK,
                     true,
                     Align::Start,
                 );
@@ -650,11 +734,11 @@ impl ControlCenter {
                 } else {
                     "已配对 · 未连接"
                 };
-                p.text(
+                p.text_color(
                     sub,
-                    Rect::new(62.0, y + 23.0, 202.0, 18.0),
+                    Rect::new(60.0, y + 23.0, 202.0, 16.0),
                     11.5,
-                    0.65,
+                    if d.connected { p.accent } else { INK_SUB },
                     false,
                     Align::Start,
                 );
@@ -662,16 +746,13 @@ impl ControlCenter {
         }
     }
 
-    /// The Wi-Fi password, over the panel (the original's 332 × 186 popup,
-    /// 90 DIPs below the panel's top).
     fn password_sheet(&self, host: &mut dyn Host, p: &mut Painter<'_>) {
         let Some(pw) = &self.password else { return };
-        // Only the sheet takes input while it is up.
         p.hits.clear();
         p.scene.push(Op::RoundedRect {
             rect: Rect::new(0.0, 0.0, self.size.width, self.size.height),
             radius: RADIUS,
-            fill: Color::BLACK.with_alpha(0.35),
+            fill: Color::BLACK.with_alpha(0.22),
         });
         let x0 = (self.size.width - 332.0) / 2.0;
         let y0 = 90.0;
@@ -679,29 +760,35 @@ impl ControlCenter {
         p.scene.push(Op::Shadow {
             rect: sheet,
             radius: 16.0,
-            blur: 24.0,
+            blur: 20.0,
             offset: Vector::new(0.0, 8.0),
-            color: Color::BLACK.with_alpha(0.45),
+            color: Color::BLACK.with_alpha(0.2),
         });
         p.scene.push(Op::RoundedRect {
             rect: sheet,
             radius: 16.0,
-            fill: Color::rgb(0x2a, 0x2a, 0x30),
+            fill: Color::WHITE,
         });
-        let liquid = std::mem::replace(&mut p.liquid, false);
-        p.text(
+        p.scene.push(Op::Stroke {
+            rect: sheet.outset(-0.5),
+            radius: 15.5,
+            width: 1.0,
+            color: PANEL_BORDER,
+            dashed: false,
+        });
+        p.text_color(
             &pw.ssid,
             Rect::new(x0 + 20.0, y0 + 14.0, 280.0, 24.0),
             16.0,
-            1.0,
+            INK,
             true,
             Align::Start,
         );
-        p.text(
+        p.text_color(
             "输入网络安全密钥",
-            Rect::new(x0 + 20.0, y0 + 45.0, 280.0, 24.0),
+            Rect::new(x0 + 20.0, y0 + 44.0, 280.0, 22.0),
             12.5,
-            0.7,
+            INK_SUB,
             false,
             Align::Start,
         );
@@ -709,7 +796,7 @@ impl ControlCenter {
         p.scene.push(Op::RoundedRect {
             rect: field,
             radius: 9.0,
-            fill: Color::BLACK.with_alpha(0.28),
+            fill: PANEL_BG,
         });
         p.scene.push(Op::Stroke {
             rect: field,
@@ -718,18 +805,17 @@ impl ControlCenter {
             color: p.accent,
             dashed: false,
         });
-        // Dots, never the password; the caret after the dot it follows.
         let count = pw.field.text().chars().count();
         let caret_chars = pw.field.text()[..pw.field.caret()].chars().count();
         let dots: String = "•".repeat(count);
         let before: String = "•".repeat(caret_chars);
         let caret_x = field.x() + 10.0 + host.measure_text(&before, 13.0);
         p.scene.push(Op::PushClip(field));
-        p.text(
+        p.text_color(
             &dots,
             Rect::new(field.x() + 10.0, field.y(), 400.0, field.height()),
             13.0,
-            1.0,
+            INK,
             false,
             Align::Start,
         );
@@ -737,8 +823,8 @@ impl ControlCenter {
             p.scene.push(Op::Line {
                 from: Point::new(caret_x, field.y() + 8.0),
                 to: Point::new(caret_x, field.bottom() - 8.0),
-                width: 1.0,
-                color: Color::WHITE,
+                width: 1.5,
+                color: p.accent,
                 round: false,
             });
         }
@@ -751,9 +837,8 @@ impl ControlCenter {
             radius: 10.0,
             fill: p.accent,
         });
-        p.text("连接", connect, 12.0, 1.0, false, Align::Center);
+        p.text_color("连接", connect, 12.5, Color::WHITE, true, Align::Center);
         p.hit(connect, Action::PasswordConnect, true);
-        p.liquid = liquid;
     }
 }
 

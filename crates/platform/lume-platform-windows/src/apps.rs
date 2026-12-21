@@ -11,8 +11,9 @@ use lume_scene::ImageId;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, IsHungAppWindow, IsIconic, IsWindow, PostMessageW, SC_MINIMIZE, SW_MINIMIZE,
-    SW_RESTORE, SetForegroundWindow, ShowWindowAsync, SwitchToThisWindow, WM_CLOSE, WM_SYSCOMMAND,
+    BringWindowToTop, GetWindowPlacement, IsHungAppWindow, IsIconic, IsWindow, PostMessageW,
+    SC_MINIMIZE, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, ShowWindowAsync, SwitchToThisWindow,
+    WINDOWPLACEMENT, WM_CLOSE, WM_SYSCOMMAND,
 };
 
 use crate::worker::{Job, Workers};
@@ -25,11 +26,7 @@ fn key(p: &Path) -> String {
 /// reuse bitmaps.
 fn bucket(px: u32) -> u32 {
     match px {
-        0..=32 => 32,
-        33..=48 => 48,
-        49..=64 => 64,
-        65..=96 => 96,
-        97..=128 => 128,
+        0..=128 => 128,
         129..=192 => 192,
         _ => 256,
     }
@@ -140,10 +137,16 @@ impl Apps for WinApps {
                     context: "window is not responding",
                 });
             }
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindowAsync(hwnd, SW_RESTORE);
-            }
-            if !SetForegroundWindow(hwnd).as_bool() {
+            let iconic = IsIconic(hwnd).as_bool();
+            let restored = if iconic {
+                ShowWindowAsync(hwnd, SW_RESTORE).as_bool()
+            } else {
+                true
+            };
+            // Elevated minimized windows reject ShowWindowAsync (UIPI, err=5)
+            // yet SetForegroundWindow can still return TRUE without unminimizing;
+            // SwitchToThisWindow(hwnd, true) restores and activates across UIPI.
+            if !restored || !SetForegroundWindow(hwnd).as_bool() {
                 SwitchToThisWindow(hwnd, true);
             }
             let _ = BringWindowToTop(hwnd);
@@ -179,19 +182,39 @@ impl Apps for WinApps {
 
     fn window_size(&self, window: WindowId) -> Option<Size> {
         let hwnd = self.hwnd(window)?;
+        let normal_size = || -> Option<Size> {
+            let mut wp = WINDOWPLACEMENT {
+                length: size_of::<WINDOWPLACEMENT>() as u32,
+                ..Default::default()
+            };
+            unsafe { GetWindowPlacement(hwnd, &mut wp) }.ok()?;
+            let r = wp.rcNormalPosition;
+            let s = Size::new((r.right - r.left) as f32, (r.bottom - r.top) as f32);
+            (!s.is_empty()).then_some(s)
+        };
+        if unsafe { IsIconic(hwnd) }.as_bool() {
+            if let Some(s) = normal_size() {
+                return Some(s);
+            }
+        }
         // The visible frame, without the invisible resize borders.
         let mut r = RECT::default();
-        unsafe {
+        if unsafe {
             DwmGetWindowAttribute(
                 hwnd,
                 DWMWA_EXTENDED_FRAME_BOUNDS,
                 std::ptr::from_mut(&mut r).cast(),
                 size_of::<RECT>() as u32,
             )
-            .ok()?;
         }
-        let size = Size::new((r.right - r.left) as f32, (r.bottom - r.top) as f32);
-        (!size.is_empty()).then_some(size)
+        .is_ok()
+        {
+            let size = Size::new((r.right - r.left) as f32, (r.bottom - r.top) as f32);
+            if !size.is_empty() {
+                return Some(size);
+            }
+        }
+        normal_size()
     }
 
     fn desktop_items(&self) -> Vec<DesktopItem> {

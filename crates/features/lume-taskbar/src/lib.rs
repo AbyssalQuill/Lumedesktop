@@ -37,10 +37,16 @@ pub struct TaskbarState {
     pub owns_auto_hide: bool,
     pub original_auto_hide: bool,
     /// Lume hid the taskbars (the original kept one entry per window).
-    #[serde(deserialize_with = "any_hidden")]
+    #[serde(
+        deserialize_with = "any_hidden",
+        serialize_with = "as_journal_array"
+    )]
     pub hidden_taskbars: bool,
     /// Lume made the taskbars see-through (the original kept their looks).
-    #[serde(deserialize_with = "any_hidden")]
+    #[serde(
+        deserialize_with = "any_hidden",
+        serialize_with = "as_journal_array"
+    )]
     pub appearances: bool,
     #[serde(flatten)]
     pub rest: Map<String, Value>,
@@ -53,6 +59,17 @@ fn any_hidden<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> 
         Value::Bool(b) => b,
         _ => false,
     })
+}
+
+/// Writes an empty JSON array when clean so the C++ shell stays compatible
+/// with `taskbar-state.json` if ever launched again.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn as_journal_array<S: serde::Serializer>(v: &bool, s: S) -> Result<S::Ok, S::Error> {
+    if *v {
+        Serialize::serialize(&[true], s)
+    } else {
+        Serialize::serialize(&[false; 0], s)
+    }
 }
 
 impl Default for TaskbarState {
@@ -115,7 +132,9 @@ impl TaskbarControl {
     /// Undoes every change the journal records.
     pub fn restore(&mut self, host: &mut dyn Host) {
         let s = &mut self.state;
-        if s.hidden_taskbars {
+        if s.hidden_taskbars
+            || (s.enabled && s.auto_hide_taskbar && s.hide_behavior == HideBehavior::FullyHidden)
+        {
             host.taskbar().set_hidden(false);
             s.hidden_taskbars = false;
         }

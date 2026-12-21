@@ -168,7 +168,7 @@ pub fn toggle(anchor: RECT, toward: Side) {
         }
     }
     let (w, h) = (bounds.right - bounds.left, bounds.bottom - bounds.top);
-    let gap = 6;
+    let gap = 20;
     let cx = (anchor.left + anchor.right) / 2;
     let cy = (anchor.top + anchor.bottom) / 2;
     let (x, y) = match toward {
@@ -192,15 +192,145 @@ pub fn toggle(anchor: RECT, toward: Side) {
         let work = info.rcWork;
         let x = x.clamp(work.left, (work.right - w).max(work.left));
         let y = y.clamp(work.top, (work.bottom - h).max(work.top));
-        let _ = SetWindowPos(
-            window,
-            Some(HWND_TOPMOST),
-            x,
-            y,
-            0,
-            0,
-            SWP_NOSIZE | SWP_NOACTIVATE,
-        );
+        let place = || {
+            let _ = SetWindowPos(
+                window,
+                Some(HWND_TOPMOST),
+                x,
+                y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        };
+        place();
+        // Windows 11's XAML overflow island sometimes re-anchors itself once
+        // right after becoming visible; re-apply once if it drifted.
+        std::thread::sleep(Duration::from_millis(45));
+        let mut after = RECT::default();
+        if visible(window)
+            && GetWindowRect(window, &mut after).is_ok()
+            && ((after.left - x).abs() > 4 || (after.top - y).abs() > 4)
+        {
+            place();
+        }
         let _ = SetForegroundWindow(window);
     }
+}
+
+/// Scans background desktop apps that currently have a hidden top-level main
+/// window (typical apps living in the notification area such as Weixin, QQ,
+/// FlClash, etc.) for Lume's own light-mode tray panel.
+pub fn background_apps() -> Vec<lume_platform::TrayApp> {
+    use std::collections::HashSet;
+    use std::path::PathBuf;
+    use windows::Win32::Foundation::{CloseHandle, LPARAM};
+    use windows::Win32::System::Threading::{
+        GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW,
+        GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, WS_EX_TOOLWINDOW,
+    };
+    use windows_core::{BOOL, PWSTR};
+
+    use crate::util::{from_wide, path_from_wide};
+
+    unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> BOOL {
+        let list = unsafe { &mut *(data.0 as *mut Vec<HWND>) };
+        list.push(hwnd);
+        BOOL(1)
+    }
+    let mut windows = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&raw mut windows as isize));
+    }
+    let me = unsafe { GetCurrentProcessId() };
+    let win_dir = std::env::var("WINDIR")
+        .unwrap_or_else(|_| "C:\\Windows".into())
+        .to_lowercase();
+    let mut visible_exes: HashSet<String> = HashSet::new();
+    let mut candidates: Vec<(String, PathBuf)> = Vec::new();
+
+    let exe_of_pid = |pid: u32| -> Option<PathBuf> {
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(
+                h,
+                PROCESS_NAME_WIN32,
+                PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            )
+            .is_ok();
+            let _ = CloseHandle(h);
+            ok.then(|| path_from_wide(&buf[..len as usize]))
+        }
+    };
+
+    for &hwnd in &windows {
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        if pid == 0 || pid == me {
+            continue;
+        }
+        let owned = unsafe { GetWindow(hwnd, GW_OWNER) }.is_ok_and(|o| !o.is_invalid());
+        if owned {
+            continue;
+        }
+        let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
+        if ex & WS_EX_TOOLWINDOW.0 != 0 {
+            continue;
+        }
+        let has_title = unsafe { GetWindowTextLengthW(hwnd) } > 0;
+        let vis = unsafe { IsWindowVisible(hwnd) }.as_bool();
+        if !has_title {
+            continue;
+        }
+        let mut cls_buf = [0u16; 128];
+        let n = unsafe { GetClassNameW(hwnd, &mut cls_buf) };
+        let cls = from_wide(&cls_buf[..n.max(0) as usize]).to_lowercase();
+        if cls.contains("ime")
+            || cls.contains("tsf")
+            || cls.contains("hintwnd")
+            || cls.contains("tooltip")
+            || cls.contains("messagewindow")
+            || cls.contains("trayicon")
+            || cls.contains("gdi+")
+            || cls == "progman"
+            || cls == "workerw"
+            || cls == "shell_traywnd"
+            || cls == "shell_secondarytraywnd"
+        {
+            continue;
+        }
+        let Some(exe) = exe_of_pid(pid) else {
+            continue;
+        };
+        let key = exe.to_string_lossy().to_lowercase();
+        if key.starts_with(&win_dir) {
+            continue;
+        }
+        if vis {
+            visible_exes.insert(key);
+        } else {
+            candidates.push((key, exe));
+        }
+    }
+
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for (key, exe) in candidates {
+        if visible_exes.contains(&key) || !seen.insert(key) {
+            continue;
+        }
+        let name = crate::shell::program_name(&exe);
+        out.push(lume_platform::TrayApp { name, exe });
+        if out.len() >= 20 {
+            break;
+        }
+    }
+    out
 }

@@ -2,7 +2,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod islands;
+mod settings;
 mod shell;
+mod tray_popup;
 mod widgets;
 
 #[cfg(windows)]

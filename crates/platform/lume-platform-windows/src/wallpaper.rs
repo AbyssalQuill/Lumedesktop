@@ -299,9 +299,10 @@ pub fn set_still(
     if !saved.contains_key(identity)
         && let Ok(current) = unsafe { system.GetWallpaper(PCWSTR(id.as_ptr())) }
     {
-        let current = unsafe { current.to_string() }.unwrap_or_default();
-        if !current.starts_with(&*frames.to_string_lossy()) {
-            saved.insert(identity.to_owned(), current);
+        let text = unsafe { current.to_string() }.unwrap_or_default();
+        unsafe { windows::Win32::System::Com::CoTaskMemFree(Some(current.0.cast())) };
+        if !text.starts_with(&*frames.to_string_lossy()) {
+            saved.insert(identity.to_owned(), text);
             save_originals(cache, &saved);
         }
     }
@@ -401,8 +402,8 @@ fn physical(m: &Monitor) -> Rect {
     let k = m.scale.0;
     let b = m.bounds;
     Rect::new(
-        (b.x() * k).round(),
-        (b.y() * k).round(),
+        b.x().round(),
+        b.y().round(),
         (b.width() * k).round(),
         (b.height() * k).round(),
     )

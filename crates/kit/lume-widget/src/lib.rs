@@ -92,6 +92,34 @@ pub trait Widget: std::fmt::Debug {
     fn take_requests(&mut self) -> Vec<Request>;
 }
 
+/// Editable summary of a widget for the settings window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WidgetInfo {
+    pub material: WidgetMaterial,
+    pub locked: bool,
+    pub styles: &'static [&'static str],
+    pub style_index: usize,
+    pub can_create: bool,
+    pub extra_label: Option<&'static str>,
+    pub extra_value: Option<i32>,
+    pub extra_unit: &'static str,
+}
+
+impl Default for WidgetInfo {
+    fn default() -> Self {
+        Self {
+            material: WidgetMaterial::None,
+            locked: false,
+            styles: &[],
+            style_index: 0,
+            can_create: false,
+            extra_label: None,
+            extra_value: None,
+            extra_unit: "",
+        }
+    }
+}
+
 /// A widget the shell can keep several of (`instances`): opened from its
 /// file, or started fresh (on, at its defaults) in a new slot.
 pub trait Instance: Widget + Sized {
@@ -104,4 +132,34 @@ pub trait Instance: Widget + Sized {
     fn switch(&mut self, host: &mut dyn lume_platform::Host, board: &mut Board, on: bool);
     /// Shows it if it is on. Called once, after `open` or `fresh`.
     fn start(&mut self, host: &mut dyn lume_platform::Host, board: &mut Board);
+    /// Current editable settings snapshot.
+    fn info(&self) -> WidgetInfo {
+        WidgetInfo::default()
+    }
+    /// Sets the widget's backdrop material and redraws.
+    fn set_material(
+        &mut self,
+        _host: &mut dyn lume_platform::Host,
+        _board: &mut Board,
+        _material: WidgetMaterial,
+    ) {
+    }
+    /// Locks or unlocks dragging/resizing.
+    fn set_locked(&mut self, _locked: bool) {}
+    /// Switches the widget's style/theme by index.
+    fn set_style_index(
+        &mut self,
+        _host: &mut dyn lume_platform::Host,
+        _board: &mut Board,
+        _index: usize,
+    ) {
+    }
+    /// Adjusts the widget's optional numeric setting (scale %, focus minutes, etc.).
+    fn adjust_extra(
+        &mut self,
+        _host: &mut dyn lume_platform::Host,
+        _board: &mut Board,
+        _delta: i32,
+    ) {
+    }
 }

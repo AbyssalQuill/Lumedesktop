@@ -85,22 +85,6 @@ fn city(display: &str) -> Option<String> {
     (!first.is_empty()).then(|| first.to_owned())
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn city_from_display_name() {
-        assert_eq!(
-            super::city("(UTC+08:00) 北京，重庆，香港特别行政区，乌鲁木齐").as_deref(),
-            Some("北京")
-        );
-        assert_eq!(
-            super::city("(UTC) Coordinated Universal Time"),
-            Some("Coordinated Universal Time".into())
-        );
-        assert_eq!(super::city("(UTC+01:00) "), None);
-    }
-}
-
 fn switch(t: &SYSTEMTIME) -> Option<lume_platform::ZoneSwitch> {
     (t.wMonth != 0).then_some(lume_platform::ZoneSwitch {
         year: t.wYear,
@@ -147,4 +131,20 @@ pub fn epoch_millis() -> i64 {
     let ft = unsafe { GetSystemTimeAsFileTime() };
     let ticks = (u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime);
     (ticks / 10_000) as i64 - 11_644_473_600_000
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn city_from_display_name() {
+        assert_eq!(
+            super::city("(UTC+08:00) 北京，重庆，香港特别行政区，乌鲁木齐").as_deref(),
+            Some("北京")
+        );
+        assert_eq!(
+            super::city("(UTC) Coordinated Universal Time"),
+            Some("Coordinated Universal Time".into())
+        );
+        assert_eq!(super::city("(UTC+01:00) "), None);
+    }
 }

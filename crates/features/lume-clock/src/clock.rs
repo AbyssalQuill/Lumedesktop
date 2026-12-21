@@ -123,7 +123,10 @@ impl Clock {
                 accepts_drops: false,
                 keyboard: false,
             }) {
-                Ok(s) => self.surface = Some(s),
+                Ok(s) => {
+                    host.set_visible(s, true);
+                    self.surface = Some(s);
+                }
                 Err(e) => {
                     eprintln!("[lume] time widget: {e}");
                     return;
@@ -394,5 +397,74 @@ impl lume_widget::Instance for Clock {
 
     fn start(&mut self, host: &mut dyn Host, board: &mut Board) {
         Clock::start(self, host, board);
+    }
+
+    fn info(&self) -> lume_widget::WidgetInfo {
+        const FACES: [&str; 10] = [
+            "Welfare",
+            "Mond",
+            "Inside Dream",
+            "极简条形",
+            "大字日期",
+            "经典表盘",
+            "数字卡片",
+            "极简表盘",
+            "方形表盘",
+            "城市卡片",
+        ];
+        let menu = Style::menu();
+        let shown = self.prefs.style.shown();
+        let idx = menu.iter().position(|(s, _)| *s == shown).unwrap_or(0);
+        let look = self.prefs.active();
+        lume_widget::WidgetInfo {
+            material: look.material,
+            locked: look.locked,
+            styles: &FACES,
+            style_index: idx,
+            can_create: true,
+            extra_label: Some("缩放"),
+            extra_value: Some(look.scale as i32),
+            extra_unit: "%",
+        }
+    }
+
+    fn set_material(
+        &mut self,
+        host: &mut dyn Host,
+        board: &mut Board,
+        material: lume_widget::WidgetMaterial,
+    ) {
+        if material == lume_widget::WidgetMaterial::Solid {
+            return;
+        }
+        self.prefs.active_mut().material = material;
+        self.save();
+        self.draw(host, board);
+    }
+
+    fn set_locked(&mut self, locked: bool) {
+        self.prefs.active_mut().locked = locked;
+        self.save();
+    }
+
+    fn set_style_index(&mut self, host: &mut dyn Host, board: &mut Board, index: usize) {
+        let menu = Style::menu();
+        if let Some((style, _)) = menu.get(index)
+            && *style != self.prefs.style
+        {
+            self.prefs.style = *style;
+            self.save();
+            self.apply(host, board);
+        }
+    }
+
+    fn adjust_extra(&mut self, host: &mut dyn Host, board: &mut Board, delta: i32) {
+        let active = self.prefs.active_mut();
+        let next = (active.scale + i64::from(delta) * 10).clamp(MIN_SCALE, MAX_SCALE);
+        if next != active.scale {
+            active.scale = next;
+            self.save();
+            self.apply(host, board);
+        }
     }
 }

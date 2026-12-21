@@ -31,8 +31,8 @@ const START_TILES: [[Color; 2]; 2] = [
 ];
 /// Dark-tone ink for light backdrops.
 const INK: Color = Color::rgb(0x2c, 0x2c, 0x2e);
-/// Function glyphs are drawn a little smaller than app icons.
-const GLYPH: f32 = 0.56;
+/// Function glyphs match the visual weight of full app icons.
+const GLYPH: f32 = 0.76;
 
 fn white(alpha: f32) -> Color {
     Color::WHITE.with_alpha(alpha)

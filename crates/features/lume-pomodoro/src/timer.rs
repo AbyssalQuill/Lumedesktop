@@ -38,7 +38,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            focus: 25,
+            focus: 40,
             short_break: 5,
             long_break: 15,
             rounds: 4,
@@ -179,6 +179,10 @@ impl Timer {
         self.completed = 0;
     }
 
+    pub fn completed(&self) -> i64 {
+        self.completed
+    }
+
     pub fn set_completed(&mut self, n: i64) {
         self.completed = n.max(0);
     }
@@ -252,20 +256,20 @@ mod tests {
             rounds: 2,
             ..Settings::default()
         });
-        assert_eq!(clock(t.state().remaining), "25:00");
+        assert_eq!(clock(t.state().remaining), "40:00");
         t.start(0);
         assert!(!t.advance(60_000));
-        assert_eq!(clock(t.state().remaining), "24:00");
-        assert!(t.advance(25 * 60_000));
+        assert_eq!(clock(t.state().remaining), "39:00");
+        assert!(t.advance(40 * 60_000));
         let s = t.state();
         assert_eq!(
             (s.phase, s.completed, s.running),
             (Phase::ShortBreak, 1, true)
         );
         // Asleep through the break and the next focus: only the break ends.
-        assert!(t.advance(25 * 60_000 + 60 * 60_000));
+        assert!(t.advance(40 * 60_000 + 60 * 60_000));
         assert_eq!((t.state().phase, t.state().round), (Phase::Focus, 2));
-        t.skip(26 * 60_000 + 60 * 60_000);
+        t.skip(41 * 60_000 + 60 * 60_000);
         assert_eq!(
             (t.state().phase, t.state().completed),
             (Phase::LongBreak, 1)

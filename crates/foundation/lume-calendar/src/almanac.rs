@@ -163,7 +163,7 @@ mod tests {
         assert!(today.year.starts_with("丙午年"), "{}", today.year);
         assert!(today.cycle.ends_with("周日"), "{}", today.cycle);
         assert!(!today.yi.is_empty() && !today.ji.is_empty());
-        assert!(!today.directions.wealth.is_empty());
+        assert_ne!(today.directions.wealth, "");
         assert!(lookup(Date::new(2100, 12, 31)).is_some());
         assert!(lookup(Date::new(2101, 1, 1)).is_none());
         assert!(lookup(Date::new(1899, 12, 31)).is_none());

@@ -96,6 +96,10 @@ pub struct Preferences {
     /// when on, so older builds read the file unchanged.
     #[serde(skip_serializing_if = "is_false")]
     pub on_top: bool,
+    /// Reserves screen-edge work area via Win32 `AppBar` (macOS-style) so
+    /// maximized windows never slide behind the dock.
+    #[serde(skip_serializing_if = "is_false")]
+    pub reserve_work_area: bool,
     /// Percent, 50–120: zooms the whole dock.
     pub icon_scale: u32,
     /// Stored for compatibility; the layout never used it.
@@ -160,6 +164,7 @@ impl Default for Preferences {
             summon_mode: SummonMode::Shortcut,
             summon_shortcut_code: DEFAULT_SUMMON,
             on_top: false,
+            reserve_work_area: false,
             icon_scale: 100,
             position: 50,
             position_mode: 0,

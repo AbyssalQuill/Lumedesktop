@@ -7,7 +7,12 @@ use lume_platform::{DesktopItem, TargetInfo};
 use windows::Win32::Foundation::{HWND, SIZE};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
-    DeleteObject, GetDIBits, GetObjectW, HBITMAP,
+    DeleteObject, GetDIBits, GetObjectW, HBITMAP, HPALETTE,
+};
+use windows::Win32::Graphics::Imaging::{
+    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, IWICBitmapSource, IWICImagingFactory,
+    WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
+    WICBitmapUseAlpha, WICBitmapUsePremultipliedAlpha, WICRect,
 };
 use windows::Win32::Storage::FileSystem::{
     FILE_FLAGS_AND_ATTRIBUTES, GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -23,13 +28,13 @@ use windows::Win32::UI::Shell::{
     FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, FileOperation, IFileOpenDialog,
     IFileOperation, ILCreateFromPathW, ILFree, IShellItem, IShellItemImageFactory, IShellLinkW,
     KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHCreateItemFromParsingName,
-    SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHELLEXECUTEINFOW, SHFILEINFOW,
-    SHGFI_DISPLAYNAME, SHGetFileInfoW, SHGetKnownFolderPath, SHGetNameFromIDList,
+    SHCreateShellItemArrayFromIDLists, SHDefExtractIconW, SHDoDragDrop, SHELLEXECUTEINFOW,
+    SHFILEINFOW, SHGFI_DISPLAYNAME, SHGetFileInfoW, SHGetKnownFolderPath, SHGetNameFromIDList,
     SHOpenFolderAndSelectItems, SHParseDisplayName, SIGDN_DESKTOPABSOLUTEPARSING,
-    SIGDN_FILESYSPATH, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SLGP_RAWPATH, SLR_NO_UI, SLR_NOSEARCH,
-    SLR_NOTRACK, ShellExecuteExW, ShellLink,
+    SIGDN_FILESYSPATH, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT, SLGP_RAWPATH,
+    SLR_NO_UI, SLR_NOSEARCH, SLR_NOTRACK, ShellExecuteExW, ShellLink,
 };
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON, SW_SHOWNORMAL};
 use windows_core::{Interface, PCWSTR, w};
 
 use crate::util::{from_wide, path_from_wide, wide, wide_path};
@@ -105,13 +110,14 @@ fn resolve_link(path: &Path) -> Option<(Option<PathBuf>, bool)> {
             (SLR_NO_UI.0 | SLR_NOSEARCH.0 | SLR_NOTRACK.0) as u32,
         );
         if let Ok(pidl) = link.GetIDList() {
-            if let Ok(name) = SHGetNameFromIDList(pidl, SIGDN_DESKTOPABSOLUTEPARSING) {
+            let is_bin = SHGetNameFromIDList(pidl, SIGDN_DESKTOPABSOLUTEPARSING).is_ok_and(|name| {
                 let s = name.to_string().unwrap_or_default().to_lowercase();
                 CoTaskMemFree(Some(name.0.cast()));
-                CoTaskMemFree(Some(pidl.cast()));
-                if s.contains(RECYCLE_BIN) {
-                    return Some((None, true));
-                }
+                s.contains(RECYCLE_BIN)
+            });
+            CoTaskMemFree(Some(pidl.cast()));
+            if is_bin {
+                return Some((None, true));
             }
         }
         let mut buf = [0u16; 1024];
@@ -176,23 +182,311 @@ pub fn program_name(exe: &Path) -> String {
     fallback()
 }
 
-/// The shell's icon for `path` at `px`, as straight-alpha BGRA.
-pub fn icon(path: &Path, px: u32) -> Option<(u32, u32, Vec<u8>)> {
+/// Expands `%VAR%` environment placeholders in icon resource paths.
+fn expand_env(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        if let Some(end) = after.find('%') {
+            let var = &after[..end];
+            if !var.is_empty()
+                && let Ok(val) = std::env::var(var)
+            {
+                out.push_str(&val);
+            } else {
+                out.push('%');
+                out.push_str(var);
+                out.push('%');
+            }
+            rest = &after[end + 1..];
+        } else {
+            out.push_str(&rest[start..]);
+            rest = "";
+            break;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn is_native_icon_source(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("ico"))
+}
+
+fn wic_to_straight_bgra(
+    wic: &IWICImagingFactory,
+    source: &IWICBitmapSource,
+) -> Option<(u32, u32, Vec<u8>)> {
+    unsafe {
+        let (mut w, mut h) = (0u32, 0u32);
+        source.GetSize(&mut w, &mut h).ok()?;
+        if w == 0 || h == 0 || w > 512 || h > 512 {
+            return None;
+        }
+        let conv = wic.CreateFormatConverter().ok()?;
+        conv.Initialize(
+            source,
+            &GUID_WICPixelFormat32bppBGRA,
+            WICBitmapDitherTypeNone,
+            None,
+            0.0,
+            WICBitmapPaletteTypeCustom,
+        )
+        .ok()?;
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        conv.CopyPixels(std::ptr::null(), w * 4, &mut pixels).ok()?;
+        if !pixels.chunks_exact(4).any(|p| p[3] != 0) {
+            return None;
+        }
+        Some((w, h, pixels))
+    }
+}
+
+fn resource_icon(
+    wic: &IWICImagingFactory,
+    path: &Path,
+    index: i32,
+    side: u32,
+) -> Option<(u32, u32, Vec<u8>)> {
+    let expanded = expand_env(&path.to_string_lossy());
+    if expanded.is_empty() {
+        return None;
+    }
+    let wide_p = wide(&expanded);
+    unsafe {
+        let mut large = HICON::default();
+        if SHDefExtractIconW(
+            PCWSTR(wide_p.as_ptr()),
+            index,
+            0,
+            Some(&mut large),
+            None,
+            side,
+        )
+        .is_err()
+            || large.is_invalid()
+        {
+            return None;
+        }
+        let bmp = wic.CreateBitmapFromHICON(large).ok();
+        let _ = DestroyIcon(large);
+        let bmp = bmp?;
+        let src: IWICBitmapSource = bmp.cast().ok()?;
+        wic_to_straight_bgra(wic, &src)
+    }
+}
+
+fn shell_image(wic: &IWICImagingFactory, path: &Path, side: u32) -> Option<(u32, u32, Vec<u8>)> {
     let p = wide_path(path);
+    let flags = if path.is_dir() {
+        SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK
+    } else {
+        SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK
+    };
     unsafe {
         let item: IShellItemImageFactory =
             SHCreateItemFromParsingName(PCWSTR(p.as_ptr()), None).ok()?;
-        let size = px as i32;
-        let bitmap = item
-            .GetImage(
-                SIZE { cx: size, cy: size },
-                SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK,
-            )
-            .ok()?;
-        let pixels = read_bitmap(bitmap);
+        let s = side as i32;
+        let bitmap = item.GetImage(SIZE { cx: s, cy: s }, flags).ok()?;
+        let out = wic
+            .CreateBitmapFromHBITMAP(bitmap, HPALETTE::default(), WICBitmapUsePremultipliedAlpha)
+            .ok()
+            .and_then(|b| b.cast::<IWICBitmapSource>().ok())
+            .and_then(|src| wic_to_straight_bgra(wic, &src))
+            .or_else(|| {
+                wic.CreateBitmapFromHBITMAP(bitmap, HPALETTE::default(), WICBitmapUseAlpha)
+                    .ok()
+                    .and_then(|b| b.cast::<IWICBitmapSource>().ok())
+                    .and_then(|src| wic_to_straight_bgra(wic, &src))
+            })
+            .or_else(|| read_bitmap(bitmap));
         let _ = DeleteObject(bitmap.into());
-        pixels
+        out
     }
+}
+
+fn internet_shortcut_icon(
+    wic: &IWICImagingFactory,
+    path: &Path,
+    side: u32,
+) -> Option<(u32, u32, Vec<u8>)> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut in_section = false;
+    let mut icon_file = None;
+    let mut icon_index = 0i32;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            in_section = line.eq_ignore_ascii_case("[InternetShortcut]");
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            if k.trim().eq_ignore_ascii_case("IconFile") {
+                icon_file = Some(v.trim().to_owned());
+            } else if k.trim().eq_ignore_ascii_case("IconIndex") {
+                icon_index = v.trim().parse().unwrap_or(0);
+            }
+        }
+    }
+    let file = icon_file?;
+    resource_icon(wic, Path::new(&file), icon_index, side)
+}
+
+fn extract_raw_icon(
+    wic: &IWICImagingFactory,
+    path: &Path,
+    side: u32,
+) -> Option<(u32, u32, Vec<u8>)> {
+    let key = lower(path);
+    if key.ends_with(".lnk") {
+        unsafe {
+            if let Ok(link) = CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER)
+                && let Ok(file) = link.cast::<IPersistFile>()
+                && file.Load(PCWSTR(wide_path(path).as_ptr()), STGM_READ).is_ok()
+            {
+                let mut target_buf = [0u16; 1024];
+                let target = link
+                    .GetPath(&mut target_buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
+                    .ok()
+                    .map(|()| path_from_wide(&target_buf))
+                    .filter(|p| !p.as_os_str().is_empty());
+                let mut icon_buf = [0u16; 1024];
+                let mut icon_index = 0i32;
+                let custom = link
+                    .GetIconLocation(&mut icon_buf, &mut icon_index)
+                    .ok()
+                    .map(|()| path_from_wide(&icon_buf))
+                    .filter(|p| !p.as_os_str().is_empty());
+                // Read native icon resource directly first to avoid Windows Shell's faint square frame.
+                if let Some(icon_p) = &custom
+                    && let Some(img) = resource_icon(wic, icon_p, icon_index, side)
+                {
+                    return Some(img);
+                }
+                if custom.is_none()
+                    && let Some(tgt) = &target
+                    && is_native_icon_source(tgt)
+                    && let Some(img) = resource_icon(wic, tgt, 0, side)
+                {
+                    return Some(img);
+                }
+                if let Some(img) = shell_image(wic, path, side) {
+                    return Some(img);
+                }
+                if let Some(tgt) = &target {
+                    return shell_image(wic, tgt, side)
+                        .or_else(|| resource_icon(wic, tgt, 0, side));
+                }
+            }
+        }
+    }
+    if key.ends_with(".url")
+        && let Some(img) = internet_shortcut_icon(wic, path, side)
+    {
+        return Some(img);
+    }
+    if is_native_icon_source(path)
+        && let Some(img) = resource_icon(wic, path, 0, side)
+    {
+        return Some(img);
+    }
+    shell_image(wic, path, side).or_else(|| resource_icon(wic, path, 0, side))
+}
+
+/// Crops excessive transparent margins (common in legacy 32/48px icons returned
+/// centered on a 256px canvas) and scales cleanly onto a centered `side × side`
+/// canvas using WIC Fant resampling, matching `organizer_icon_host.cpp`.
+fn normalize_artwork(
+    wic: &IWICImagingFactory,
+    (w, h, pixels): (u32, u32, Vec<u8>),
+    side: u32,
+) -> (u32, u32, Vec<u8>) {
+    let (mut left, mut top, mut right, mut bottom) = (w, h, 0u32, 0u32);
+    for y in 0..h {
+        let row = (y * w * 4) as usize;
+        for x in 0..w {
+            if pixels[row + (x * 4) as usize + 3] >= 48 {
+                left = left.min(x);
+                top = top.min(y);
+                right = right.max(x + 1);
+                bottom = bottom.max(y + 1);
+            }
+        }
+    }
+    if right <= left || bottom <= top {
+        return (w, h, pixels);
+    }
+    let artwork = (right - left).max(bottom - top);
+    let canvas = w.max(h);
+    if artwork * 100 >= canvas * 86 && canvas >= side {
+        return (w, h, pixels);
+    }
+    let pad = (artwork / 32).max(1);
+    let left = left.saturating_sub(pad);
+    let top = top.saturating_sub(pad);
+    let right = (right + pad).min(w);
+    let bottom = (bottom + pad).min(h);
+    let cw = right - left;
+    let ch = bottom - top;
+    let longest = cw.max(ch);
+    let out_w = ((cw * side + longest / 2) / longest).clamp(1, side);
+    let out_h = ((ch * side + longest / 2) / longest).clamp(1, side);
+    let resampled: Option<Vec<u8>> = (|| unsafe {
+        let bmp = wic
+            .CreateBitmapFromMemory(w, h, &GUID_WICPixelFormat32bppBGRA, w * 4, &pixels)
+            .ok()?;
+        let clip = wic.CreateBitmapClipper().ok()?;
+        let crop = WICRect {
+            X: left as i32,
+            Y: top as i32,
+            Width: cw as i32,
+            Height: ch as i32,
+        };
+        let src: IWICBitmapSource = bmp.cast().ok()?;
+        clip.Initialize(&src, &crop).ok()?;
+        let scaler = wic.CreateBitmapScaler().ok()?;
+        let clip_src: IWICBitmapSource = clip.cast().ok()?;
+        scaler
+            .Initialize(&clip_src, out_w, out_h, WICBitmapInterpolationModeFant)
+            .ok()?;
+        let mut scaled = vec![0u8; (out_w * out_h * 4) as usize];
+        scaler
+            .CopyPixels(std::ptr::null(), out_w * 4, &mut scaled)
+            .ok()?;
+        Some(scaled)
+    })();
+    let Some(scaled) = resampled else {
+        return (w, h, pixels);
+    };
+    // Center into a square `side × side` canvas so aspect ratio is always preserved.
+    let mut square = vec![0u8; (side * side * 4) as usize];
+    let ox = (side - out_w) / 2;
+    let oy = (side - out_h) / 2;
+    for y in 0..out_h {
+        let src_off = (y * out_w * 4) as usize;
+        let dst_off = (((oy + y) * side + ox) * 4) as usize;
+        square[dst_off..dst_off + (out_w * 4) as usize]
+            .copy_from_slice(&scaled[src_off..src_off + (out_w * 4) as usize]);
+    }
+    (side, side, square)
+}
+
+/// The shell's icon for `path` at `px`, as straight-alpha BGRA.
+/// Prefers native high-res `.exe`/`.ico`/`.lnk` resources to avoid Windows
+/// Shell's faint square frame, then trims excessive transparent margins.
+pub fn icon(path: &Path, px: u32) -> Option<(u32, u32, Vec<u8>)> {
+    let side = px.clamp(128, 256);
+    let wic: IWICImagingFactory =
+        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    let raw = extract_raw_icon(&wic, path, side)?;
+    Some(normalize_artwork(&wic, raw, side))
 }
 
 unsafe fn read_bitmap(bitmap: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
@@ -253,7 +547,24 @@ unsafe fn read_bitmap(bitmap: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
 
 /// Starts `target` with `files`. Executables start in their own folder
 /// (upstream #7); shortcuts keep their own start folder.
+/// When launching an app with no files, raises an already-running tray-hidden
+/// main window first (e.g. logged-in WeChat/Weixin) instead of cold-starting.
 pub fn launch(target: &Path, files: &[PathBuf]) {
+    if files.is_empty() {
+        let key = lower(target);
+        let exe = if key.ends_with(".lnk") {
+            resolve_link(target).and_then(|(e, _)| e)
+        } else if key.ends_with(".exe") {
+            Some(target.to_owned())
+        } else {
+            None
+        };
+        if let Some(exe) = exe
+            && crate::activate::try_raise_running_exe(&exe)
+        {
+            return;
+        }
+    }
     let file = wide_path(target);
     let params: String = files
         .iter()

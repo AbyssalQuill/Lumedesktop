@@ -11,7 +11,7 @@ use lume_platform::{Host, Menu, MenuItem, Modifiers, ShellCommand};
 
 use crate::dock::{Dock, DockRequest, TaskbarChoice};
 use crate::items::Kind;
-use crate::prefs::PlateMaterial;
+use crate::prefs::{PlateMaterial, SummonMode};
 
 /// Token for [`Host::show_menu`].
 pub(crate) const TOKEN: u32 = 0xD0C;
@@ -31,6 +31,8 @@ const ISLAND: u32 = 12;
 const WALLPAPER: u32 = 13;
 const SYSTEM_WALLPAPER: u32 = 14;
 const TASKBAR: u32 = 15; // + 0..=2
+const RESERVE_WORK_AREA: u32 = 18;
+const EDGE_AUTO_HIDE: u32 = 19;
 const MATERIAL: u32 = 20; // + 0..=3
 const WIDGET: u32 = 40; // + the widget kind's index
 
@@ -95,6 +97,16 @@ impl Dock {
         if !self.prefs.show_start_menu {
             out.push(action(ADD_START, "添加开始菜单"));
         }
+        out.push(MenuItem::Action {
+            id: EDGE_AUTO_HIDE,
+            label: "边缘呼出（自动收回）".into(),
+            checked: self.prefs.summon_enabled && self.prefs.summon_mode == SummonMode::Edge,
+        });
+        out.push(MenuItem::Action {
+            id: RESERVE_WORK_AREA,
+            label: "保留工作区（常驻不挡窗口）".into(),
+            checked: self.prefs.reserve_work_area,
+        });
         out.push(MenuItem::Separator);
     }
 
@@ -219,6 +231,33 @@ impl Dock {
             (SETTINGS, ..) => {
                 self.requests.push(DockRequest::OpenSettings);
                 changed = false;
+            }
+            (EDGE_AUTO_HIDE, ..) => {
+                let on = !(self.prefs.summon_enabled && self.prefs.summon_mode == SummonMode::Edge);
+                self.prefs.summon_enabled = on;
+                self.prefs.summon_mode = if on {
+                    SummonMode::Edge
+                } else {
+                    SummonMode::Shortcut
+                };
+                if on {
+                    self.prefs.reserve_work_area = false;
+                    self.prefs.on_top = false;
+                }
+                self.place(host);
+                if let Some(s) = self.surface {
+                    host.set_layer(s, self.layer());
+                }
+            }
+            (RESERVE_WORK_AREA, ..) => {
+                self.prefs.reserve_work_area = !self.prefs.reserve_work_area;
+                if self.prefs.reserve_work_area {
+                    self.prefs.summon_enabled = false;
+                }
+                self.place(host);
+                if let Some(s) = self.surface {
+                    host.set_layer(s, self.layer());
+                }
             }
             (DISABLE, ..) => self.prefs.enabled = false,
             (WALLPAPER, ..) => {

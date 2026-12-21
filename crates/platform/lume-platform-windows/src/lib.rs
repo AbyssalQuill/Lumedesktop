@@ -19,6 +19,7 @@
 
 mod activate;
 mod app_icon;
+mod appbar;
 mod apps;
 mod backdrop;
 mod clock;
@@ -351,6 +352,11 @@ pub fn run(app: Box<dyn App>) -> Result<(), PlatformError> {
     }
     post(Event::Exit);
     drain();
+    RUNTIME.with(|r| {
+        if let Some(rt) = r.borrow_mut().as_mut() {
+            rt.host.appbars.clear();
+        }
+    });
     for hook in hooks {
         unsafe {
             let _ = UnhookWinEvent(hook);
