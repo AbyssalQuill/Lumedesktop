@@ -54,6 +54,7 @@ pub struct WinHost {
     pub taskbar: crate::taskbar::WinTaskbar,
     pub performance: crate::performance::Sampler,
     net: std::sync::Arc<crate::net::WinNet>,
+    desktop_icons: NoDesktopIcons,
 }
 
 impl WinHost {
@@ -84,6 +85,7 @@ impl WinHost {
             taskbar: crate::taskbar::WinTaskbar::default(),
             performance: crate::performance::Sampler::default(),
             net: std::sync::Arc::new(crate::net::WinNet),
+            desktop_icons: NoDesktopIcons,
         }
     }
 
@@ -531,6 +533,10 @@ impl Host for WinHost {
         &mut self.taskbar
     }
 
+    fn desktop_icons(&mut self) -> &mut dyn lume_platform::desktop_icons::DesktopIcons {
+        &mut self.desktop_icons
+    }
+
     fn system(&mut self) -> &mut dyn lume_platform::System {
         &mut self.system
     }
@@ -545,5 +551,35 @@ impl Host for WinHost {
 
     fn quit(&mut self) {
         unsafe { windows::Win32::UI::WindowsAndMessaging::PostQuitMessage(0) };
+    }
+}
+
+/// 图标隐藏's Windows side is not written yet: no desktop is reported, so
+/// the feature does nothing (`lume-desktop-icons` is not wired into the
+/// shell either).
+#[derive(Debug, Default)]
+pub struct NoDesktopIcons;
+
+impl lume_platform::desktop_icons::DesktopIcons for NoDesktopIcons {
+    fn visible(&self) -> Option<bool> {
+        None
+    }
+
+    fn set_visible(&mut self, _visible: bool) -> bool {
+        false
+    }
+
+    fn watch(&mut self, _on: bool, _all: bool) {}
+
+    fn idle(&self) -> Option<u32> {
+        None
+    }
+
+    fn busy(&self) -> bool {
+        false
+    }
+
+    fn double_click(&self) -> (u32, f32, f32) {
+        (500, 2.0, 2.0)
     }
 }

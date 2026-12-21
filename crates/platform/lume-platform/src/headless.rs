@@ -328,6 +328,7 @@ pub struct HeadlessHost {
     pub notices: HeadlessNotices,
     pub wallpapers: HeadlessWallpapers,
     pub taskbar: HeadlessTaskbar,
+    pub desktop_icons: crate::desktop_icons::HeadlessDesktopIcons,
     /// What [`Host::now`] answers; tests move it.
     pub clock: f64,
     /// What [`Host::local_time`] answers.
@@ -396,6 +397,7 @@ impl HeadlessHost {
             notices: HeadlessNotices::default(),
             wallpapers: HeadlessWallpapers::default(),
             taskbar: HeadlessTaskbar::default(),
+            desktop_icons: crate::desktop_icons::HeadlessDesktopIcons::default(),
             clock: 0.0,
             zone: crate::ZoneRules {
                 bias: -480,
@@ -683,6 +685,10 @@ impl Host for HeadlessHost {
 
     fn taskbar(&mut self) -> &mut dyn crate::Taskbar {
         &mut self.taskbar
+    }
+
+    fn desktop_icons(&mut self) -> &mut dyn crate::desktop_icons::DesktopIcons {
+        &mut self.desktop_icons
     }
 
     fn recycle(&mut self, paths: &[PathBuf]) {

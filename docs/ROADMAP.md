@@ -81,5 +81,9 @@ Order of work. Each step ends with tests, docs and a push to `rust-rewrite`.
       (`lume-performance`, D63).
     - ✓ (compiles, not yet run) The weather widget (`lume-weather`,
       D64), and the calendar's 样式四 weather line.
-    - Next: notes (needs the WebView2 host), then desktop icons and the
-      organizer; the island's weather and performance pages.
+    - Started, not finished: 图标隐藏 (`lume-desktop-icons`): its rules,
+      file and the platform contract are written and tested; the Windows
+      side and the shell wiring are not.
+    - Not started: notes (needs the WebView2 host), the settings page,
+      the organizer, the radial menu and screenshot editor, the audio
+      spectrum, 时光, island reminders and the island's pages.

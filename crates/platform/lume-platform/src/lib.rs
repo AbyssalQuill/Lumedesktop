@@ -13,6 +13,7 @@
 //! extraction, window enumeration) runs on backend worker threads and shows
 //! up as cached data plus a change event, so no call here may block.
 
+pub mod desktop_icons;
 pub mod display_id;
 pub mod headless;
 pub mod media;
@@ -242,6 +243,8 @@ pub enum Event {
     /// What is behind Lume's surfaces changed (wallpaper, Win+D); re-sample
     /// [`Host::backdrop_luminance`].
     BackdropChanged,
+    /// Input anywhere, while [`desktop_icons::DesktopIcons::watch`] is on.
+    DesktopInput(desktop_icons::DesktopInput),
     /// A fullscreen app or game covers `monitor` (or stopped covering it).
     Fullscreen {
         monitor: MonitorId,
@@ -594,6 +597,8 @@ pub trait Host {
     fn wallpapers(&mut self) -> &mut dyn Wallpapers;
     /// The Windows taskbar.
     fn taskbar(&mut self) -> &mut dyn Taskbar;
+    /// Explorer's desktop icons.
+    fn desktop_icons(&mut self) -> &mut dyn desktop_icons::DesktopIcons;
     /// Seconds on the clock that [`Event::Frame`] uses.
     fn now(&self) -> f64;
     /// Radios, sound, brightness and the rest of the control center's.
