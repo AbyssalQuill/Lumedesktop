@@ -1,0 +1,11 @@
+[package]
+name = "lume-geometry"
+description = "Logical and physical 2D geometry shared by every Lume crate."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,35 @@
+[package]
+name = "lume-dock-preview"
+description = "Renders dock frames to SVG so the layout can be checked without Windows."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lume-almanac.workspace = true
+lume-calendar.workspace = true
+lume-calendar-widget.workspace = true
+lume-clock.workspace = true
+lume-countdown.workspace = true
+lume-performance.workspace = true
+lume-weather.workspace = true
+lume-pomodoro.workspace = true
+lume-control-center.workspace = true
+lume-dock.workspace = true
+lume-icons.workspace = true
+lume-island.workspace = true
+lume-launchpad.workspace = true
+lume-motion.workspace = true
+lume-shelf.workspace = true
+lume-platform.workspace = true
+lume-scene.workspace = true
+lume-geometry.workspace = true
+lume-widget.workspace = true
+lume-todo.workspace = true
+lume-todo-editor.workspace = true
+resvg = "0.45"
+
+[lints]
+workspace = true

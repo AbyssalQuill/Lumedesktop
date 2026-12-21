@@ -1,0 +1,11 @@
+[package]
+name = "lume-calendar"
+description = "Gregorian date arithmetic and the Chinese lunar calendar (lunar dates, festivals, solar terms, official holidays) for 1900–2100."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

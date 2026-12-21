@@ -1,0 +1,41 @@
+[package]
+name = "lume-shell"
+description = "Lume's main process: wires the features together and runs them on Windows."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "lume"
+path = "src/main.rs"
+
+[dependencies]
+lume-almanac.workspace = true
+lume-calendar-widget.workspace = true
+lume-clock.workspace = true
+lume-config.workspace = true
+lume-control-center.workspace = true
+lume-countdown.workspace = true
+lume-dock.workspace = true
+lume-geometry.workspace = true
+lume-island.workspace = true
+lume-launchpad.workspace = true
+lume-scene.workspace = true
+lume-taskbar.workspace = true
+lume-wallpaper.workspace = true
+lume-widget.workspace = true
+lume-platform.workspace = true
+lume-performance.workspace = true
+lume-weather.workspace = true
+lume-pomodoro.workspace = true
+lume-today-todo.workspace = true
+lume-todo-editor.workspace = true
+serde.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+lume-platform-windows.workspace = true
+
+[lints]
+workspace = true

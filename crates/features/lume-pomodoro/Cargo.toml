@@ -1,0 +1,19 @@
+[package]
+name = "lume-pomodoro"
+description = "The tomato timer widget (番茄钟): focus, short breaks and a long break after the last round."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lume-calendar.workspace = true
+lume-geometry.workspace = true
+lume-platform.workspace = true
+lume-scene.workspace = true
+lume-widget.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

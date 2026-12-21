@@ -9,6 +9,10 @@
 
 ---
 
+> **Rust 重写（`rust-rewrite` 分支）：** 正在用 Rust 从零重写，仅支持 Windows，外观和交互照原版。入口说明见 [`AGENTS.md`](AGENTS.md)，架构图见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。原版 C++ 在 `native-rebuild/`，暂时保留作对照。
+
+---
+
 这是 Lume Windows 桌面客户端（壁纸、桌面组件、任务栏、Dock、灵动岛、音乐等）的源码。
 本次导出的版本和源码提交写在 [`SOURCE-REVISION.txt`](SOURCE-REVISION.txt)。
 源码同步与官网安装包发布分别进行；同版本号也可能包含后续修复，请用源码提交号区分快照。

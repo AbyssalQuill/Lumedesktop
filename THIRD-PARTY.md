@@ -29,6 +29,9 @@ Lume 客户端整体按 AGPL-3.0 发布（见 `LICENSE`）。其中包含的第�
 | Tiptap、ProseMirror、marked、linkifyjs、orderedmap、rope-sequence、w3c-keyname、commander | MIT | `ui/vendor/notes-editor/` |
 | KaTeX | MIT | `ui/vendor/notes-math/` |
 | lunar-javascript 1.7.7 | MIT | 农历与黄历数据 |
+| GeoNames 地名与坐标 | CC BY 4.0 | 天气的地区表 `crates/features/lume-weather/data/places.txt` |
+| 挪威气象局（MET Norway）天气预报 | CC BY 4.0 / NLOD 2.0 | 运行时向 `api.met.no` 请求，不随包分发 |
+| OpenStreetMap Nominatim 地名 | ODbL | 列表外的位置运行时取中文名，不随包分发 |
 | OpenCC 数据、opencc-js | Apache-2.0 / MIT | 简繁转换 |
 | nlohmann/json | MIT | `vendor/nlohmann/` |
 | @neteasecloudmusicapienhanced/api 4.41.1 | MIT | 网易云 xeapi 原生移植：`platform/windows/music_providers/netease_playback.cpp`；来源及原许可见同目录 `FOLIA-PLAYBACK-SOURCES.md`、`NETEASE-API-LICENSE.txt` |
